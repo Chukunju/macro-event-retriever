@@ -1,0 +1,12 @@
+{"event_id": "CPI-2022-07-13", "date": "2022-07-13", "truth": -0.5252, "pred": -0.45, "confidence": "high"}
+{"event_id": "CPI-2022-06-10", "date": "2022-06-10", "truth": -2.8996, "pred": -2.91, "confidence": "high"}
+{"event_id": "FOMC-2022-03-16", "date": "2022-03-16", "truth": 2.2174, "pred": 2.24, "confidence": "high"}
+{"event_id": "FOMC-2022-09-21", "date": "2022-09-21", "truth": -1.7444, "pred": -1.71, "confidence": "high"}
+{"event_id": "FOMC-2024-09-18", "date": "2024-09-18", "truth": -0.2966, "pred": -0.29, "confidence": "high"}
+{"event_id": "FOMC-2008-01-30", "date": "2008-01-30", "truth": -0.7358, "pred": 0.56, "confidence": "medium"}
+{"event_id": "FOMC-2001-01-03", "date": "2001-01-03", "truth": 4.8035, "pred": 5.0, "confidence": "high"}
+{"event_id": "CPI-2001-09-18", "date": "2001-09-18", "truth": -0.2397, "pred": -0.96, "confidence": "medium"}
+{"event_id": "CPI-2003-01-16", "date": "2003-01-16", "truth": -0.4113, "pred": 1.02, "confidence": "low"}
+{"event_id": "CPI-2019-10-10", "date": "2019-10-10", "truth": 0.6763, "pred": 0.64, "confidence": "medium"}
+{"event_id": "CPI-2023-10-12", "date": "2023-10-12", "truth": -0.6096, "pred": -0.63, "confidence": "high"}
+{"event_id": "CPI-2026-10-14", "date": "2026-10-14", "truth": -1.081, "pred": null, "confidence": "low"}
