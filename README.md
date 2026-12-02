@@ -1,26 +1,217 @@
-<<<<<<< HEAD
 # Macro Event Impact Retriever
 
-RAG pipeline that grounds LLM answers about market reactions in retrieved historical
-macro events (CPI releases, FOMC decisions) and their measured market moves.
+Ask how US markets reacted to past inflation (CPI) reports and Federal Reserve rate changes. Summaries are written from retrieved, dated records, and an automatic check tests every cited event and number. An answer that still fails after one retry is shown with a red **NOT VERIFIED** banner.
 
-## Setup
-```bash
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env             # then add your keys
-python check_env.py
+> Describes what happened after past events. It is not a forecast and not investment advice.
+
+```mermaid
+flowchart TB
+    subgraph build["Build once"]
+        direction LR
+        A["FRED / ALFRED<br/>CPI first releases, Fed target"] --> C["Event table<br/>surprise, Fed stance, reactions"]
+        B["Yahoo Finance<br/>SPY, 10y yield, DXY, GLD"] --> C
+        C --> D["Documents<br/>situation text + metadata"]
+        D --> E[("Chroma index<br/>MiniLM embeddings")]
+    end
+    subgraph ask["Every question"]
+        direction LR
+        Q["Question"] --> P["Rule-based parser<br/>filters + numeric targets"]
+        P --> R["Hybrid retrieval<br/>filter, cosine, numeric closeness"]
+        R --> L["Gemini<br/>JSON answer from records"]
+        L --> V{"Validator"}
+        V -- "fails: one retry" --> L
+        V --> U["Streamlit / FastAPI<br/>verified or NOT VERIFIED"]
+    end
+    build --> ask
 ```
 
-## Layout
-- `src/ingest/`     pull FRED + market data
-- `src/features/`   event table + reaction metrics (event study)
-- `src/retrieval/`  embeddings, index, hybrid retrieval
-- `src/generation/` grounded prompt, LLM call, validation
-- `src/api/`        FastAPI service
-- `app/`            Streamlit UI
-- `eval/`           test queries + evaluation scripts
-=======
-# macro-event-retriever
->>>>>>> 8c6c2a3087c2ade125e0dfb5cafc5af223452177
+<!-- Add app screenshots here once captured:
+![Answer view](docs/screenshots/answer.png)
+![Event-study chart](docs/screenshots/explore.png)
+-->
+
+## What it does
+
+Pick a situation or type one, for example *"CPI came in hot while the Fed was hiking"*. The app:
+
+1. finds the matching historical events,
+2. shows how the S&P 500 (SPY), 10-year Treasury yield, US dollar index and gold (GLD) moved on the day and over 5 and 20 trading days,
+3. optionally writes a short, cited summary with Gemini,
+4. checks that summary in code.
+
+It also provides an event-study chart (median path and middle-half band), an event timeline, a distribution of moves, a downloadable colour-graded table, a colour-blind-friendly palette, and an instant mode that uses no language model.
+
+**Dataset** (build of November 2026): 396 events from January 2000, made up of 321 CPI releases and 75 Fed rate-change days. The data is not committed; the pipeline below downloads and rebuilds it, so counts grow as new events are published.
+
+## Quick start
+
+Requires Python 3.10+.
+
+```bash
+git clone https://github.com/Chukunju/macro-event-retriever.git
+cd macro-event-retriever
+python -m venv .venv
+source .venv/bin/activate          # Windows PowerShell: .\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+cp .env.example .env               # Windows: Copy-Item .env.example .env
+python check_env.py                # checks packages and keys
+```
+
+Add your keys to `.env`:
+
+| Key | Used for |
+|---|---|
+| `FRED_API_KEY` ([free](https://fred.stlouisfed.org/docs/api/api_key.html)) | data download |
+| `GEMINI_API_KEY` (Google AI Studio) | AI summaries only; instant mode does not need it |
+
+Build the dataset and index (the first run downloads the embedding model, about 90 MB):
+
+```bash
+python run_ingest.py       # CPI releases, Fed funds target, market prices
+python run_features.py     # event table with market reactions
+python run_documents.py    # searchable text for each event
+python run_index.py        # embeddings and Chroma index
+```
+
+Run:
+
+```bash
+streamlit run app/streamlit_app.py            # the app
+uvicorn src.api.main:app --port 8000          # optional API, docs at /docs
+```
+
+API example (`GET /health` is also available):
+
+```bash
+curl -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" \
+  -d '{"question": "Fed hiked rates by 75 basis points", "k": 5, "with_answer": false}'
+```
+
+Tests (101 test cases, written to run without API keys):
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+## How it works
+
+### Events and measurements
+
+- **CPI event:** the release date. *Hot* or *cold* means monthly CPI was more than 0.1 percentage point above or below the average of the previous six releases; otherwise *in line*. This stands in for analyst forecasts, which are not in the data.
+- **Fed event:** a day the target rate changed. The stance (*hiking*, *cutting*, *steady*) at a CPI release comes from the change in the target over the previous six months (threshold 0.25 points).
+- **Reaction:** the move from the close before the event to the close on the event day ("day 0"), and cumulatively through 5 and 20 trading days. Each day-0 move also has a z-score against the previous 60 trading days of volatility.
+
+### Retrieval
+
+- A rule-based parser turns the question into filters (event type, CPI surprise, Fed stance, hike or cut) and numeric preferences (basis points, annual or monthly inflation).
+- Filters narrow the events in Chroma; cosine similarity and numeric closeness are then computed exactly over every match.
+- If too few events match, the Fed-stance filter and then the surprise filter are relaxed, and the answer notes it.
+- "The last time..." questions return the most recent matches.
+- Summary statistics (S&P 500 and 10-year yield) are computed in code. They cover **all** matches for general questions, and only the **shown** events when the question asks for the most recent cases or includes a numeric target.
+
+### Generation and validation
+
+- The prompt supplies only the records, statistics and retrieval notes, and forbids outside knowledge, predictions and new arithmetic.
+- The validator checks that every cited event was retrieved, every sentence with numbers has a citation, and every number appears in the supplied text (signed figures must match in sign).
+- It does **not** check direction words, interpretation, or that a number is attached to the right event.
+
+## Design decisions
+
+- **No look-ahead in CPI.** Values come from ALFRED first releases, and the previous month is taken as known on the release day, so later revisions do not leak in.
+- **Search the situation, not the outcome.** Only the description of the event is embedded. Market reactions are added afterwards, so precedents are not chosen by how markets moved.
+- **Fed announcement dates.** FRED dates target changes by effective date, so changes after December 16, 2008 are shifted back one day.
+- **Exact scoring.** Numeric closeness is applied to every filtered match, not to a text-similarity shortlist. At about 400 events this is cheap.
+
+## Evaluation
+
+The test sets are small and hand-written: treat these as sanity checks, not benchmarks. Cases and raw results are in [`eval/`](eval/).
+
+### Retrieval against embeddings-only search (7 queries)
+
+![Precision at 5 for embeddings-only search versus this system](docs/images/retrieval_precision.png)
+
+| Metric | Embeddings only | Random events passing the filters | This system |
+|---|---|---|---|
+| Mean precision@5 | 0.63 | 1.00 \* | 1.00 \* |
+| Mean error on a requested number \*\* | 18.55 | 13.50 | 1.30 |
+
+\* Satisfies the filters by construction, so it is not evidence of quality on its own.
+\*\* Averaged across five queries mixing basis points and inflation percentages, so use it only to compare columns. The embeddings-only mean covers four, as one query returned no comparable value.
+
+### Query parser
+
+| Set | Whole-query accuracy |
+|---|---|
+| Development, first round | 21/26 (81%) |
+| Held-out, first round | 7/10 (70%) |
+| Development, after fixes (tuned on this set) | 29/29 (100%) |
+| Fresh held-out set | 8/10 (80%) |
+
+Both remaining misses are vocabulary gaps ("beat forecasts", "weak CPI print"). The app shows an "Interpreted as" line so you can see what was understood.
+
+### Embeddings alone (5 queries the parser cannot read)
+
+Precision@10 relative to the base rate was 14.6x for "emergency easing during a crisis", 11.3x for "aggressive large tightening moves", and 0.0x for the three queries about inflation levels or trends. Metadata filters, not embeddings, do the work on inflation concepts.
+
+### Answer faithfulness (12 questions, Gemini, November 2026)
+
+- 10 of 12 (83%) passed validation on the first attempt.
+- 12 of 12 passed after at most one retry (mean 1.17 attempts).
+- All first-attempt failures were sentences with numbers but no citation.
+
+### What the model remembers without records
+
+The model was asked for day-0 S&P 500 moves with no data. It gave a figure for 11 of 12 events.
+
+![Model's remembered day-0 moves compared with the dataset](docs/images/memory_baseline.png)
+
+| Measure | Result |
+|---|---|
+| Mean absolute error | 0.35 points (always guessing 0% gives 1.38) |
+| Within 0.25 points | 73% (8 of 11) |
+| Correct direction | 82% |
+| Mean error by stated confidence: high / medium / low | 0.05 / 0.68 / 1.43 (7 / 3 / 1 answers) |
+
+It was close on many well-known days and off by 0.7 to 1.4 points on three older events. Ground truth is this project's own SPY-based dataset.
+
+## Limitations
+
+- Fed meetings where rates were held are not events.
+- CPI "surprise" is relative to recent releases, not consensus forecasts.
+- Results are descriptive: no significance tests, no control for other same-day news, and some subsets are small.
+- A CPI release is dropped when the previous month's value is unavailable.
+- SPY stands in for the S&P 500 index, so figures can differ slightly from index values.
+- The retriever has no date filter (the app's year slider only filters the display).
+- The Gemini free tier can be busy. The app retries, falls back to other models and caches validated answers for the session.
+
+## Project structure
+
+```
+app/streamlit_app.py   user interface
+src/ingest/            FRED and Yahoo Finance downloads
+src/features/          reactions, event table, documents
+src/retrieval/         embeddings, Chroma index, query parser, retriever
+src/generation/        prompt, Gemini client, answer, validator
+src/api/               FastAPI service and question builder
+eval/                  test cases and results
+tests/                 pytest suite
+docs/                  README images and the script that draws the charts
+run_*.py               pipeline, query and evaluation entry points
+```
+
+**Stack:** Python, pandas, sentence-transformers (`all-MiniLM-L6-v2`), ChromaDB, Gemini API, FastAPI, Streamlit, Altair, pytest.
+
+## Next steps
+
+- Compare two situations side by side, and filter retrieval by date.
+- Add scheduled FOMC dates so "Fed held rates" is retrievable.
+- Use consensus forecasts for CPI surprise, and add bootstrap confidence intervals.
+- Fall back to a language model when the parser finds no filter.
+- Add CI and a Docker image.
+
+## Data, credits and license
+
+CPI release history and the Fed funds target come from FRED/ALFRED (Federal Reserve Bank of St. Louis). Market prices come from Yahoo Finance via `yfinance`; check its terms before redistributing raw prices. Developed with AI assistance (Claude).
+
+Released under the [MIT License](LICENSE).

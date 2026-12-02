@@ -1,0 +1,18 @@
+flowchart TB
+    subgraph build["Build once"]
+        direction LR
+        A["FRED / ALFRED<br/>CPI first releases, Fed target"] --> C["Event table<br/>surprise, Fed stance, reactions"]
+        B["Yahoo Finance<br/>SPY, 10y yield, DXY, GLD"] --> C
+        C --> D["Documents<br/>situation text + metadata"]
+        D --> E[("Chroma index<br/>MiniLM embeddings")]
+    end
+    subgraph ask["Every question"]
+        direction LR
+        Q["Question"] --> P["Rule-based parser<br/>filters + numeric targets"]
+        P --> R["Hybrid retrieval<br/>filter, cosine, numeric closeness"]
+        R --> L["Gemini<br/>JSON answer from records"]
+        L --> V{"Validator"}
+        V -- "fails: one retry" --> L
+        V --> U["Streamlit / FastAPI<br/>verified or NOT VERIFIED"]
+    end
+    build --> ask
