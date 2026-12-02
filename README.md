@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Macro Event Impact Retriever
 
 RAG pipeline that grounds LLM answers about market reactions in retrieved historical
@@ -20,3 +21,6 @@ python check_env.py
 - `src/api/`        FastAPI service
 - `app/`            Streamlit UI
 - `eval/`           test queries + evaluation scripts
+=======
+# macro-event-retriever
+>>>>>>> 8c6c2a3087c2ade125e0dfb5cafc5af223452177
