@@ -125,3 +125,48 @@ FACT_EVENTS = [
     "FOMC-2008-01-30", "FOMC-2001-01-03", "CPI-2001-09-18", "CPI-2003-01-16", "CPI-2019-10-10",
     "CPI-2023-10-12", "CPI-2026-10-14",
 ]
+
+# Milestone 1: graded relevance for ranking metrics. grade: 2 = fully relevant, 1 = partly relevant, 0 = not relevant.
+def _is(m, t):
+    return m.get("event_type") == t
+
+
+RANKING_CASES = [
+    dict(query="emergency rate cuts in a crisis",
+         grade=lambda m: 2 if _is(m, "FOMC") and m.get("direction") == "cut" and abs(m.get("change_bp", 0)) >= 50
+         else 1 if _is(m, "FOMC") and m.get("direction") == "cut" else 0),
+    dict(query="aggressive large tightening moves",
+         grade=lambda m: 2 if _is(m, "FOMC") and m.get("direction") == "hike" and abs(m.get("change_bp", 0)) >= 50
+         else 1 if _is(m, "FOMC") and m.get("direction") == "hike" else 0),
+    dict(query="small quarter point rate increases",
+         grade=lambda m: 2 if _is(m, "FOMC") and m.get("direction") == "hike" and abs(m.get("change_bp", 0)) == 25
+         else 1 if _is(m, "FOMC") and m.get("direction") == "hike" else 0),
+    dict(query="the Fed raised rates while inflation was very high",
+         grade=lambda m: 2 if _is(m, "FOMC") and m.get("direction") == "hike"
+         and (m.get("latest_cpi_yoy_pct") or 0) >= 5
+         else 1 if _is(m, "FOMC") and m.get("direction") == "hike" else 0),
+    dict(query="the Fed cut rates while inflation was low",
+         grade=lambda m: 2 if _is(m, "FOMC") and m.get("direction") == "cut"
+         and m.get("latest_cpi_yoy_pct") is not None and m["latest_cpi_yoy_pct"] <= 2.5
+         else 1 if _is(m, "FOMC") and m.get("direction") == "cut" else 0),
+    dict(query="periods of runaway inflation while the central bank was tightening",
+         grade=lambda m: 2 if _is(m, "CPI") and (m.get("cpi_yoy_pct") or 0) >= 5 and m.get("fed_regime") == "hiking"
+         else 1 if _is(m, "CPI") and ((m.get("cpi_yoy_pct") or 0) >= 5 or m.get("fed_regime") == "hiking") else 0),
+    dict(query="deflation scare with very low inflation",
+         grade=lambda m: 2 if _is(m, "CPI") and m.get("cpi_yoy_pct") is not None and m["cpi_yoy_pct"] <= 1.0
+         else 1 if _is(m, "CPI") and m.get("cpi_yoy_pct") is not None and m["cpi_yoy_pct"] <= 2.0 else 0),
+    dict(query="inflation cooling as the central bank lowers rates",
+         grade=lambda m: 2 if _is(m, "CPI") and m.get("surprise_label") == "cold" and m.get("fed_regime") == "cutting"
+         else 1 if _is(m, "CPI") and (m.get("surprise_label") == "cold" or m.get("fed_regime") == "cutting") else 0),
+    dict(query="inflation reports that surprised to the upside while rates were rising",
+         grade=lambda m: 2 if _is(m, "CPI") and m.get("surprise_label") == "hot" and m.get("fed_regime") == "hiking"
+         else 1 if _is(m, "CPI") and (m.get("surprise_label") == "hot" or m.get("fed_regime") == "hiking") else 0),
+    dict(query="soft inflation data when the Fed was standing still",
+         grade=lambda m: 2 if _is(m, "CPI") and m.get("surprise_label") == "cold" and m.get("fed_regime") == "steady"
+         else 1 if _is(m, "CPI") and (m.get("surprise_label") == "cold" or m.get("fed_regime") == "steady") else 0),
+    dict(query="high inflation while the Fed held rates steady",
+         grade=lambda m: 2 if _is(m, "CPI") and (m.get("cpi_yoy_pct") or 0) >= 4 and m.get("fed_regime") == "steady"
+         else 1 if _is(m, "CPI") and (m.get("cpi_yoy_pct") or 0) >= 4 else 0),
+    dict(query="inflation roughly in line with the recent trend",
+         grade=lambda m: 2 if _is(m, "CPI") and m.get("surprise_label") == "inline" else 0),
+]
