@@ -2,7 +2,9 @@ import sys
 
 import numpy as np
 
-from eval.cases import RANKING_CASES
+from eval.cases import RANKING_CASES as _BASE_CASES
+from eval.cases_extra import EXTRA_CASES
+RANKING_CASES = _BASE_CASES + EXTRA_CASES
 from eval.metrics import ndcg_at_k, precision_at_k, recall_at_k, reciprocal_rank
 from src import config
 from src.retrieval.hybrid import HybridIndex
