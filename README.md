@@ -1,4 +1,4 @@
-# Macro Event Impact Retriever
+﻿# Macro Event Impact Retriever
 
 Ask how US markets reacted to past inflation (CPI) reports and Federal Reserve rate changes. Summaries are written from retrieved, dated records, and an automatic check tests every cited event and number. An answer that still fails after one retry is shown with a red **NOT VERIFIED** banner.
 
@@ -87,7 +87,7 @@ curl -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" \
   -d '{"question": "Fed hiked rates by 75 basis points", "k": 5, "with_answer": false}'
 ```
 
-Tests (101 test cases, written to run without API keys):
+Tests (127 test cases, written to run without API keys):
 
 ```bash
 pip install -r requirements-dev.txt
@@ -215,3 +215,4 @@ run_*.py               pipeline, query and evaluation entry points
 CPI release history and the Fed funds target come from FRED/ALFRED (Federal Reserve Bank of St. Louis). Market prices come from Yahoo Finance via `yfinance`; check its terms before redistributing raw prices. Developed with AI assistance (Claude).
 
 Released under the [MIT License](LICENSE).
+
