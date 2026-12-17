@@ -1,0 +1,60 @@
+"""Claim-verified answers: generate -> schema check -> verify every claim against the dataset
+-> one retry with the errors fed back -> else verified=False (the app shows NOT VERIFIED)."""
+from src.generation.claims import load_meta, parse_structured, verify_claims
+from src.generation.llm import gemini_llm
+from src.generation.prompt import SYSTEM_PROMPT, build_user_message
+from src.generation.validator import validate_answer
+
+CLAIMS_ADDENDUM = """
+
+Also include a fourth key, "claims": a list with one entry for every market move you state for a single event in the summary.
+Each entry is {"event_id": "...", "metric": "...", "window": "...", "value": 0.0} where:
+- metric is one of SPY (S&P 500), US10Y (10-year yield), DXY (dollar index), GOLD (GLD);
+- window is d0 (event day), d5 (5 trading days) or d20 (20 trading days);
+- value is the signed number exactly as written in that event's record (percent, or bp for US10Y).
+Use the event_id of the record the number comes from. Numbers from the statistics block are not claims. Do not make a claim you did not state in the summary."""
+
+SYSTEM_PROMPT_V2 = SYSTEM_PROMPT + CLAIMS_ADDENDUM
+
+
+def _out(ans, retrieved_ids, verified, errors, attempts):
+    return {
+        "summary": ans.summary if ans else "The model did not return a usable answer.",
+        "cited_events": ans.cited_events if ans else [],
+        "limitations": ans.limitations if ans else "",
+        "claims": [c.model_dump() for c in ans.claims] if ans else [],
+        "retrieved_events": list(retrieved_ids),
+        "verified": verified,
+        "errors": errors,
+        "attempts": attempts,
+    }
+
+
+def answer_with_claims(user_message, retrieved_ids, meta_by_id, llm, max_attempts=2, use_base_validator=True):
+    msg, ans, errors = user_message, None, []
+    for attempt in range(1, max_attempts + 1):
+        text = llm(SYSTEM_PROMPT_V2, msg)
+        ans, err = parse_structured(text)
+        errors = [err] if err else []
+        if ans is not None:
+            errors += verify_claims(ans.claims, meta_by_id, retrieved_ids)
+            if use_base_validator:
+                rep = validate_answer(
+                    {"summary": ans.summary, "cited_events": ans.cited_events, "limitations": ans.limitations},
+                    user_message, list(retrieved_ids))
+                errors += list(rep.errors)
+        if not errors:
+            return _out(ans, retrieved_ids, True, [], attempt)
+        msg = (user_message + "\n\nYour previous answer failed these checks:\n"
+               + "\n".join(f"- {e}" for e in errors)
+               + "\nFix every problem and return the JSON object only.")
+    return _out(ans, retrieved_ids, False, errors, max_attempts)
+
+
+def ask_verified(query, result, llm=None, **kw):
+    ids = [p.event_id for p in result.precedents]
+    if not ids:
+        return {"summary": "No historical precedents matched this question, so there is nothing to ground an answer in.",
+                "cited_events": [], "limitations": "", "claims": [], "retrieved_events": [],
+                "verified": True, "errors": [], "attempts": 0}
+    return answer_with_claims(build_user_message(query, result), ids, load_meta(ids), llm or gemini_llm, **kw)
