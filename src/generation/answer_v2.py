@@ -12,7 +12,7 @@ Each entry is {"event_id": "...", "metric": "...", "window": "...", "value": 0.0
 - metric is one of SPY (S&P 500), US10Y (10-year yield), DXY (dollar index), GOLD (GLD);
 - window is d0 (event day), d5 (5 trading days) or d20 (20 trading days);
 - value is the signed number exactly as written in that event's record (percent, or bp for US10Y).
-Use the event_id of the record the number comes from. Numbers from the statistics block are not claims. Do not make a claim you did not state in the summary."""
+Use the event_id of the record the number comes from. Numbers from the statistics block are not claims. Do not make a claim you did not state in the summary.\n\nCitation reminder: every sentence in the summary that contains a digit, including a closing sentence about the statistics or the number of events, must end with at least one event ID in square brackets, for example [FOMC-2022-06-15]. If a sentence has no event-specific content, write it without digits."""
 
 SYSTEM_PROMPT_V2 = SYSTEM_PROMPT + CLAIMS_ADDENDUM
 
@@ -47,7 +47,7 @@ def answer_with_claims(user_message, retrieved_ids, meta_by_id, llm, max_attempt
             return _out(ans, retrieved_ids, True, [], attempt)
         msg = (user_message + "\n\nYour previous answer failed these checks:\n"
                + "\n".join(f"- {e}" for e in errors)
-               + "\nFix every problem and return the JSON object only.")
+               + "\nFix every problem and return the JSON object only. A sentence with numbers but no citation must either end with the event IDs it relies on in square brackets or be rewritten without numbers.")
     return _out(ans, retrieved_ids, False, errors, max_attempts)
 
 
