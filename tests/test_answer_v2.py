@@ -46,3 +46,8 @@ def test_fails_after_retry():
 def test_bad_json_is_retried():
     r = run(Seq(["not json at all", _answer(1.36)]))
     assert r["verified"] and r["attempts"] == 2
+
+def test_first_attempt_errors_are_recorded():
+    r = run(Seq([_answer(3.21), _answer(1.36)]))
+    assert r["verified"] and r["attempts"] == 2
+    assert len(r["first_attempt"]["claims"]) == 1 and not r["first_attempt"]["base"]

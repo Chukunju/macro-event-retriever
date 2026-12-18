@@ -12,12 +12,17 @@ Each entry is {"event_id": "...", "metric": "...", "window": "...", "value": 0.0
 - metric is one of SPY (S&P 500), US10Y (10-year yield), DXY (dollar index), GOLD (GLD);
 - window is d0 (event day), d5 (5 trading days) or d20 (20 trading days);
 - value is the signed number exactly as written in that event's record (percent, or bp for US10Y).
-Use the event_id of the record the number comes from. Numbers from the statistics block are not claims. Do not make a claim you did not state in the summary.\n\nCitation reminder: every sentence in the summary that contains a digit, including a closing sentence about the statistics or the number of events, must end with at least one event ID in square brackets, for example [FOMC-2022-06-15]. If a sentence has no event-specific content, write it without digits."""
+Use the event_id of the record the number comes from. Numbers from the statistics block are not claims. Do not make a claim you did not state in the summary.
+
+Citation reminder: every sentence in the summary that contains a digit, including a closing sentence about the statistics or the number of events, must end with at least one event ID in square brackets, for example [FOMC-2022-06-15]. If a sentence has no event-specific content, write it without digits."""
 
 SYSTEM_PROMPT_V2 = SYSTEM_PROMPT + CLAIMS_ADDENDUM
 
+RETRY_HINT = ("\nFix every problem and return the JSON object only. A sentence with numbers but no citation "
+              "must either end with the event IDs it relies on in square brackets or be rewritten without numbers.")
 
-def _out(ans, retrieved_ids, verified, errors, attempts):
+
+def _out(ans, retrieved_ids, verified, errors, attempts, first):
     return {
         "summary": ans.summary if ans else "The model did not return a usable answer.",
         "cited_events": ans.cited_events if ans else [],
@@ -27,28 +32,32 @@ def _out(ans, retrieved_ids, verified, errors, attempts):
         "verified": verified,
         "errors": errors,
         "attempts": attempts,
+        "first_attempt": first,
     }
 
 
 def answer_with_claims(user_message, retrieved_ids, meta_by_id, llm, max_attempts=2, use_base_validator=True):
-    msg, ans, errors = user_message, None, []
+    msg, ans, errors, first = user_message, None, [], None
     for attempt in range(1, max_attempts + 1):
         text = llm(SYSTEM_PROMPT_V2, msg)
         ans, err = parse_structured(text)
-        errors = [err] if err else []
+        schema_errs = [err] if err else []
+        claim_errs, base_errs = [], []
         if ans is not None:
-            errors += verify_claims(ans.claims, meta_by_id, retrieved_ids)
+            claim_errs = verify_claims(ans.claims, meta_by_id, retrieved_ids)
             if use_base_validator:
                 rep = validate_answer(
                     {"summary": ans.summary, "cited_events": ans.cited_events, "limitations": ans.limitations},
                     user_message, list(retrieved_ids))
-                errors += list(rep.errors)
+                base_errs = list(rep.errors)
+        errors = schema_errs + claim_errs + base_errs
+        if attempt == 1:
+            first = {"schema": schema_errs, "claims": claim_errs, "base": base_errs}
         if not errors:
-            return _out(ans, retrieved_ids, True, [], attempt)
+            return _out(ans, retrieved_ids, True, [], attempt, first)
         msg = (user_message + "\n\nYour previous answer failed these checks:\n"
-               + "\n".join(f"- {e}" for e in errors)
-               + "\nFix every problem and return the JSON object only. A sentence with numbers but no citation must either end with the event IDs it relies on in square brackets or be rewritten without numbers.")
-    return _out(ans, retrieved_ids, False, errors, max_attempts)
+               + "\n".join(f"- {e}" for e in errors) + RETRY_HINT)
+    return _out(ans, retrieved_ids, False, errors, max_attempts, first)
 
 
 def ask_verified(query, result, llm=None, **kw):
@@ -56,5 +65,6 @@ def ask_verified(query, result, llm=None, **kw):
     if not ids:
         return {"summary": "No historical precedents matched this question, so there is nothing to ground an answer in.",
                 "cited_events": [], "limitations": "", "claims": [], "retrieved_events": [],
-                "verified": True, "errors": [], "attempts": 0}
+                "verified": True, "errors": [], "attempts": 0,
+                "first_attempt": {"schema": [], "claims": [], "base": []}}
     return answer_with_claims(build_user_message(query, result), ids, load_meta(ids), llm or gemini_llm, **kw)
