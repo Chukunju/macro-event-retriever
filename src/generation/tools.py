@@ -1,0 +1,122 @@
+"""Tool layer for LLM tool calling. The model chooses what to look up; every number returned is
+computed here from the dataset, so the model never does statistics itself."""
+from statistics import median
+
+from pydantic import BaseModel, Field, ValidationError
+
+from src.generation.claims import load_meta, metric_key
+from src.generation.context import describe_filters, describe_targets
+
+METRICS = ("SPY", "US10Y", "DXY", "GOLD")
+WINDOWS = ("d0", "d5", "d20")
+
+
+class SearchEventsArgs(BaseModel):
+    query: str = Field(min_length=3, max_length=300,
+                       description="Plain-language description of the situation, e.g. 'CPI came in hot while the Fed was hiking'")
+    k: int = Field(default=5, ge=1, le=10, description="How many example events to return")
+
+
+class ReactionStatsArgs(BaseModel):
+    event_ids: list[str] = Field(min_length=1, max_length=50,
+                                 description="Event ids exactly as returned by search_events, e.g. CPI-2022-06-10")
+
+
+class CompareArgs(BaseModel):
+    situation_a: str = Field(min_length=3, max_length=300, description="First situation, in plain language")
+    situation_b: str = Field(min_length=3, max_length=300, description="Second situation, in plain language")
+    k: int = Field(default=10, ge=3, le=20, description="Events per situation used for the statistics")
+
+
+TOOL_MODELS = {"search_events": SearchEventsArgs, "get_reaction_stats": ReactionStatsArgs,
+               "compare_situations": CompareArgs}
+TOOL_DESCRIPTIONS = {
+    "search_events": "Find historical CPI releases and Fed rate changes that match a situation. Returns the total number of matching events and a few example records.",
+    "get_reaction_stats": "Compute median, range and up-count of market reactions (SPY, US10Y, DXY, GOLD; day 0, 5 and 20 trading days) for specific event ids.",
+    "compare_situations": "Search two situations and return reaction statistics for each plus the difference of medians. Statistics cover only the events shown per situation.",
+}
+
+
+def tool_specs():
+    return [{"name": n, "description": TOOL_DESCRIPTIONS[n], "parameters": m.model_json_schema()}
+            for n, m in TOOL_MODELS.items()]
+
+
+def _stats(metas):
+    out = {}
+    for metric in METRICS:
+        nd = 1 if metric == "US10Y" else 2
+        for w in WINDOWS:
+            key = metric_key(metric, w)
+            vals = [m[key] for m in metas if m.get(key) is not None]
+            if vals:
+                out[f"{metric}_{w}"] = {"n": len(vals), "median": round(median(vals), nd),
+                                        "min": round(min(vals), nd), "max": round(max(vals), nd),
+                                        "up": sum(v > 0 for v in vals),
+                                        "unit": "bp" if metric == "US10Y" else "pct"}
+    return out
+
+
+class EventTools:
+    def __init__(self, collection=None, embedder=None, retrieve_fn=None, meta_loader=None):
+        self.collection, self.embedder = collection, embedder
+        self._retrieve, self._load = retrieve_fn, meta_loader
+        self.seen = {}  # event_id -> metadata, for every event the model has been shown
+
+    def _search(self, query, k):
+        if self._retrieve is None:
+            from src.retrieval.retriever import retrieve
+            self._retrieve = retrieve
+        res = self._retrieve(query, self.collection, self.embedder, k=k)
+        for p in res.precedents:
+            self.seen[p.event_id] = p.metadata
+        return res
+
+    def search_events(self, a: SearchEventsArgs):
+        res = self._search(a.query, a.k)
+        return {"n_matching_events": res.exact_matches, "n_shown": len(res.precedents),
+                "filters": describe_filters(res.parsed), "preferred_values": describe_targets(res.parsed),
+                "relaxed": bool(res.relaxed),
+                "events": [{"event_id": p.event_id, "record": p.context_text} for p in res.precedents]}
+
+    def get_reaction_stats(self, a: ReactionStatsArgs):
+        ids = list(dict.fromkeys(a.event_ids))
+        need = [i for i in ids if i not in self.seen]
+        if need:
+            loaded = (self._load or load_meta)(need)
+            for i in need:
+                if loaded.get(i):
+                    self.seen[i] = loaded[i]
+        found = [i for i in ids if i in self.seen]
+        return {"event_ids": found, "missing": [i for i in ids if i not in self.seen],
+                "stats_cover_n": len(found), "stats": _stats([self.seen[i] for i in found])}
+
+    def _side(self, query, k):
+        res = self._search(query, k)
+        return {"situation": query, "n_matching_events": res.exact_matches,
+                "filters": describe_filters(res.parsed),
+                "event_ids": [p.event_id for p in res.precedents],
+                "stats_cover_n": len(res.precedents),
+                "stats": _stats([p.metadata for p in res.precedents])}
+
+    def compare_situations(self, a: CompareArgs):
+        sa, sb = self._side(a.situation_a, a.k), self._side(a.situation_b, a.k)
+        diff = {}
+        for key, x in sa["stats"].items():
+            y = sb["stats"].get(key)
+            if y:
+                diff[key] = {"median_a_minus_b": round(x["median"] - y["median"], 1 if key.startswith("US10Y") else 2)}
+        return {"a": sa, "b": sb, "median_difference": diff}
+
+    def call(self, name, args):
+        model = TOOL_MODELS.get(name)
+        if model is None:
+            return {"error": f"unknown tool: {name}"}
+        try:
+            parsed = model.model_validate(args or {})
+        except ValidationError as e:
+            return {"error": "invalid arguments: " + str(e)[:300]}
+        try:
+            return getattr(self, name)(parsed)
+        except Exception as e:
+            return {"error": f"{type(e).__name__}: {str(e)[:200]}"}
