@@ -88,3 +88,19 @@ def final_scoped():
 def test_scope_overreach_is_flagged_and_retried():
     r = run(Script([SEARCH, final_scoped(), final()]))
     assert r["verified"] and r["attempts"] == 2 and r["first_attempt"]["counts"]
+
+
+def tools_all():
+    allm = A + [("FOMC-2022-12-14", {"SPY_d0_pct": 5.0})]
+    parsed = NS(event_type="FOMC", surprise_label=None, fed_regime=None, direction="hike",
+                target_bp=None, target_yoy=None, target_mom=None, recent=False)
+
+    def fn(query, col, emb, k=5):
+        return NS(precedents=[NS(event_id=i, metadata=m, context_text=f"[{i}] record") for i, m in A],
+                  exact_matches=41, relaxed=False, parsed=parsed, all_matches=[m for _, m in allm])
+    return EventTools(retrieve_fn=fn, meta_loader=lambda ids: {})
+
+
+def test_scope_phrase_allowed_when_statistics_cover_all_matches():
+    r = run_agent("q", Script([SEARCH, final_scoped()]), tools_all(), use_base_validator=False)
+    assert r["verified"] and r["attempts"] == 1

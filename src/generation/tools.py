@@ -1,5 +1,8 @@
 """Tool layer for LLM tool calling. The model chooses what to look up; every number returned is
-computed here from the dataset, so the model never does statistics itself."""
+computed here from the dataset, so the model never does statistics itself.
+Statistics follow the same rule as the original pipeline (context.stats_for): over ALL events matching the
+filters, unless the question asks for the latest events or a numeric target, then over the shown events only.
+Each result says which in stats_scope."""
 from statistics import median
 
 from pydantic import BaseModel, Field, ValidationError
@@ -25,15 +28,15 @@ class ReactionStatsArgs(BaseModel):
 class CompareArgs(BaseModel):
     situation_a: str = Field(min_length=3, max_length=300, description="First situation, in plain language")
     situation_b: str = Field(min_length=3, max_length=300, description="Second situation, in plain language")
-    k: int = Field(default=10, ge=3, le=20, description="Events per situation used for the statistics")
+    k: int = Field(default=5, ge=3, le=10, description="Example events shown per situation")
 
 
 TOOL_MODELS = {"search_events": SearchEventsArgs, "get_reaction_stats": ReactionStatsArgs,
                "compare_situations": CompareArgs}
 TOOL_DESCRIPTIONS = {
-    "search_events": "Find historical CPI releases and Fed rate changes that match a situation. Returns the total number of matching events and a few example records.",
+    "search_events": "Find historical CPI releases and Fed rate changes that match a situation. Returns the total number of matching events, a few example records, and reaction statistics (stats_scope says whether they cover all matching events or only the examples).",
     "get_reaction_stats": "Compute median, range and up-count of market reactions (SPY, US10Y, DXY, GOLD; day 0, 5 and 20 trading days) for specific event ids.",
-    "compare_situations": "Search two situations and return reaction statistics for each plus the difference of medians. Statistics cover only the events shown per situation.",
+    "compare_situations": "Search two situations and return reaction statistics for each plus the difference of medians (a minus b). stats_scope says whether each side's statistics cover all matching events or only the examples.",
 }
 
 
@@ -57,6 +60,14 @@ def _stats(metas):
     return out
 
 
+def _scope(res):
+    """Mirror of context.stats_for: (covers_all_matches, metadata list the statistics are computed over)."""
+    all_m = list(getattr(res, "all_matches", None) or [])
+    p = res.parsed
+    use_all = len(all_m) > len(res.precedents) and not getattr(p, "recent", False) and not describe_targets(p)
+    return use_all, (all_m if use_all else [x.metadata for x in res.precedents])
+
+
 class EventTools:
     def __init__(self, collection=None, embedder=None, retrieve_fn=None, meta_loader=None):
         self.collection, self.embedder = collection, embedder
@@ -74,10 +85,13 @@ class EventTools:
 
     def search_events(self, a: SearchEventsArgs):
         res = self._search(a.query, a.k)
+        use_all, metas = _scope(res)
         return {"n_matching_events": res.exact_matches, "n_shown": len(res.precedents),
                 "filters": describe_filters(res.parsed), "preferred_values": describe_targets(res.parsed),
                 "relaxed": bool(res.relaxed),
-                "events": [{"event_id": p.event_id, "record": p.context_text} for p in res.precedents]}
+                "events": [{"event_id": p.event_id, "record": p.context_text} for p in res.precedents],
+                "stats_scope": "all_matching" if use_all else "shown_only",
+                "stats_cover_n": len(metas), "stats": _stats(metas)}
 
     def get_reaction_stats(self, a: ReactionStatsArgs):
         ids = list(dict.fromkeys(a.event_ids))
@@ -89,15 +103,17 @@ class EventTools:
                     self.seen[i] = loaded[i]
         found = [i for i in ids if i in self.seen]
         return {"event_ids": found, "missing": [i for i in ids if i not in self.seen],
-                "stats_cover_n": len(found), "stats": _stats([self.seen[i] for i in found])}
+                "stats_scope": "listed_ids", "stats_cover_n": len(found),
+                "stats": _stats([self.seen[i] for i in found])}
 
     def _side(self, query, k):
         res = self._search(query, k)
+        use_all, metas = _scope(res)
         return {"situation": query, "n_matching_events": res.exact_matches,
                 "filters": describe_filters(res.parsed),
                 "event_ids": [p.event_id for p in res.precedents],
-                "stats_cover_n": len(res.precedents),
-                "stats": _stats([p.metadata for p in res.precedents])}
+                "stats_scope": "all_matching" if use_all else "shown_only",
+                "stats_cover_n": len(metas), "stats": _stats(metas)}
 
     def compare_situations(self, a: CompareArgs):
         sa, sb = self._side(a.situation_a, a.k), self._side(a.situation_b, a.k)
@@ -105,7 +121,8 @@ class EventTools:
         for key, x in sa["stats"].items():
             y = sb["stats"].get(key)
             if y:
-                diff[key] = {"median_a_minus_b": round(x["median"] - y["median"], 1 if key.startswith("US10Y") else 2)}
+                diff[key] = {"median_a_minus_b": round(x["median"] - y["median"], 1 if key.startswith("US10Y") else 2),
+                             "unit": x["unit"]}
         return {"a": sa, "b": sb, "median_difference": diff}
 
     def call(self, name, args):

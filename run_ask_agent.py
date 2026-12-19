@@ -22,4 +22,6 @@ for c in out["tool_calls"]:
     print("  ", c["name"], c["args"], "(ERROR)" if c["error"] else "")
 print("\nSUMMARY:", out["summary"])
 print("LIMITATIONS:", out["limitations"])
+print("FIRST ATTEMPT ERRORS:", out["first_attempt"])
 print("\nVERIFIED" if out["verified"] else "\nNOT VERIFIED: " + str(out["errors"]), f"| attempts {out['attempts']}")
+

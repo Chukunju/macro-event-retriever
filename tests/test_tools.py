@@ -67,3 +67,42 @@ def test_tool_specs_have_schemas():
     specs = tool_specs()
     assert {s["name"] for s in specs} == {"search_events", "get_reaction_stats", "compare_situations"}
     assert all("properties" in s["parameters"] for s in specs)
+
+ALL4 = A + [("FOMC-2022-12-14", {"SPY_d0_pct": 5.0, "US10Y_d0_bp": 1.0})]
+
+
+def _p(**kw):
+    d = dict(event_type="FOMC", surprise_label=None, fed_regime=None, direction="hike",
+             target_bp=None, target_yoy=None, target_mom=None, recent=False)
+    d.update(kw)
+    return NS(**d)
+
+
+def _mk(**kw):
+    def fn(query, col, emb, k=5):
+        return NS(precedents=[NS(event_id=i, metadata=m, context_text=f"[{i}] record") for i, m in A[:k]],
+                  exact_matches=41, relaxed=False, parsed=_p(**kw), all_matches=[m for _, m in ALL4])
+    return EventTools(retrieve_fn=fn, meta_loader=lambda ids: {})
+
+
+def test_stats_cover_all_matches_by_default():
+    out = _mk().call("search_events", {"query": "Fed hike", "k": 2})
+    assert out["n_shown"] == 2 and out["stats_scope"] == "all_matching"
+    s = out["stats"]["SPY_d0"]
+    assert (s["n"], s["median"], s["up"]) == (4, 2.0, 3)
+
+
+def test_recent_questions_use_shown_events_only():
+    out = _mk(recent=True).call("search_events", {"query": "latest Fed hike", "k": 2})
+    assert out["stats_scope"] == "shown_only" and out["stats"]["SPY_d0"]["n"] == 2
+
+
+def test_numeric_target_questions_use_shown_events_only():
+    out = _mk(target_bp=75.0).call("search_events", {"query": "Fed hike 75 basis points", "k": 2})
+    assert out["stats_scope"] == "shown_only"
+
+
+def test_compare_uses_all_matches_per_side_and_reports_units():
+    out = _mk().call("compare_situations", {"situation_a": "Fed hike", "situation_b": "Fed hike again", "k": 3})
+    assert out["a"]["stats_scope"] == "all_matching" and out["a"]["stats_cover_n"] == 4
+    assert out["median_difference"]["SPY_d0"]["unit"] == "pct"
