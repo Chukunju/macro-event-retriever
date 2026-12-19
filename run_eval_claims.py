@@ -17,6 +17,9 @@ if "--pin" in sys.argv:
     import src.generation.llm as _llm
     _llm.FALLBACK_MODELS = []
     MODEL = MODEL + "-pinned"
+AUTOCITE = "--autocite" in sys.argv
+if AUTOCITE:
+    MODEL = MODEL + "-autocite"
 RUNS = config.ROOT / "eval" / f"claims_runs_{MODEL}.jsonl"
 REPORT = config.ROOT / "eval" / f"results_claims_{MODEL}.md"
 
@@ -38,12 +41,12 @@ def run():
         t = time.time()
         try:
             res = retrieve(q, col, emb, k=5)
-            out = ask_verified(q, res)
+            out = ask_verified(q, res, autocite=AUTOCITE)
             f = out.get("first_attempt") or {"schema": [], "claims": [], "base": []}
             rec = {"question": q, "verified": out["verified"], "attempts": out["attempts"],
                    "first_ok": not (f["schema"] or f["claims"] or f["base"]),
                    "first_schema": f["schema"], "first_claims": f["claims"], "first_base": f["base"],
-                   "n_claims": len(out["claims"]), "errors": out["errors"], "seconds": round(time.time() - t, 1)}
+                   "n_claims": len(out["claims"]), "n_autocited": len(out.get("autocited", [])), "errors": out["errors"], "seconds": round(time.time() - t, 1)}
             print(("VERIFIED" if rec["verified"] else "NOT VERIFIED"), f"({rec['attempts']} attempt(s)):", q)
         except Exception as e:
             rec = {"question": q, "error": f"{type(e).__name__}: {str(e)[:200]}"}
@@ -70,6 +73,7 @@ def summarize():
              f"| Passed on first attempt | {first_ok} of {n} ({first_ok / n:.0%}) |",
              f"| Passed after at most one retry | {final_ok} of {n} ({final_ok / n:.0%}) |",
              f"| Mean attempts | {sum(r['attempts'] for r in recs) / n:.2f} |",
+             f"| Answers where autocite added citations | {sum(1 for r in recs if r.get('n_autocited')) } of {n} |",
              f"| Claims made (total) | {sum(r['n_claims'] for r in recs)} |",
              f"| Wrong claims caught on first attempt | {claim_err} |",
              f"| Questions where only the claim check caught a problem on first attempt | {claims_only} |"]

@@ -51,3 +51,22 @@ def test_first_attempt_errors_are_recorded():
     r = run(Seq([_answer(3.21), _answer(1.36)]))
     assert r["verified"] and r["attempts"] == 2
     assert len(r["first_attempt"]["claims"]) == 1 and not r["first_attempt"]["base"]
+
+
+from src.generation.answer_v2 import autocite
+
+
+def test_autocite_adds_ids_to_grounded_uncited_sentence():
+    s, fixed = autocite("Reactions were up in 58 of 106 events.", ["CPI-2000-01-14"], "stats: up in 58 of 106 events")
+    assert "[CPI-2000-01-14]" in s and len(fixed) == 1
+
+
+def test_autocite_leaves_ungrounded_numbers_alone():
+    s, fixed = autocite("It rose in 77 of 106 events.", ["CPI-2000-01-14"], "stats: up in 58 of 106 events")
+    assert fixed == [] and "[" not in s
+
+
+def test_autocite_skips_sentences_already_cited():
+    src = "stats: up in 58 of 106 events"
+    s, fixed = autocite("Up in 58 of 106 events [CPI-2000-01-14].", ["CPI-2000-01-14", "CPI-2000-02-14"], src)
+    assert fixed == [] and "CPI-2000-02-14" not in s
