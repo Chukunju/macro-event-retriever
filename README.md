@@ -270,7 +270,8 @@ All runs use `gemini-3.5-flash-lite` with model fallback disabled.
 
 Notes:
 - In the first run both retried answers were real errors caught by the checks: one cited 26 events that no tool had returned, one called shown-only statistics "across all matching events". Autocite cannot fix either, so the improvement from 10 to 12 on the original questions is partly run-to-run variation.
-- The fresh held-out set was written after the prompt and autocite were frozen and run once. No check fired on it, so it shows that the answers passed, not that the checks catch errors.
+- The fresh held-out set was written after the prompt and autocite were frozen and run once. No retry was needed, but autocite attached citations to 3 of the 8 answers, so without it those answers would probably have failed the citation check on the first attempt. One of the eight (the 2008 question) passed the checks but gave a misleading scope, see the next point.
+- The retriever has no date filter. For "rate cuts in 2008" the 34 "matching events" are all Fed rate cuts since 2000, not only 2008, yet the answer presented the statistics as describing 2008. The checks verify numbers against tool output, not that the time period matches the question.
 - The earlier claims-only path (no tools) passed 8 of 8 on the first held-out set, with autocite on.
 - Verified means grounded, not relevant: an answer can correctly say the records cannot answer "Fed held rates steady" and still add statistics over all FOMC events.
 - Absence statements ("the database contains 0 events ...") are not verified, because the number check allows bare numbers. Medians and differences are grounded in the tool output but not checked per metric.
