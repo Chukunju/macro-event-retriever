@@ -87,7 +87,7 @@ curl -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" \
   -d '{"question": "Fed hiked rates by 75 basis points", "k": 5, "with_answer": false}'
 ```
 
-Tests (138 test cases, written to run without API keys):
+Tests (163 test cases, written to run without API keys):
 
 ```bash
 pip install -r requirements-dev.txt
@@ -251,3 +251,27 @@ Notes: the 12 questions were used to develop the prompt and autocite rule, so th
 - The count check recognises only phrases using "matching", "total" or "in the database".
 - Rule-graded relevance can favour lexical search on easy phrasings.
 - The free-tier Gemini API returns intermittent 503 errors; fallback models are disabled in benchmarks and enabled in the app.
+
+## Milestone 3: tool-calling agent
+
+The model chooses among three tools: `search_events` (total matching events, example records, statistics), `get_reaction_stats` (statistics for listed event ids) and `compare_situations` (two situations plus the difference of medians). All numbers come from code, not from the model. Statistics cover all matching events unless the question asks for the latest events or a numeric target, in which case they cover only the events shown; every tool result states which (`stats_scope`), and the answer is checked against it.
+
+The final answer is validated before it is shown: a Pydantic schema, each per-event claim against the dataset, citations and number grounding against the tool results, a check that stated totals match the retrieval count, and a check against calling shown-only statistics "all matching events". One retry feeds the errors back; an answer that still fails is shown as NOT VERIFIED. Optional autocite adds the retrieved event ids to a sentence whose numbers are all grounded but which has no citation, and records that it did.
+
+All runs use `gemini-3.5-flash-lite` with model fallback disabled.
+
+| Setup | Questions | First attempt | After one retry |
+|---|---|---|---|
+| Agent as first built | 12 original | 10 | 12 |
+| Agent as first built | 8 held-out | 4 | 6 |
+| Agent + autocite | 12 original | 12 | 12 |
+| Agent + autocite (added after seeing these failures) | 8 held-out | 6 | 8 |
+| Agent + autocite | 8 fresh held-out, run once | 8 | 8 |
+
+Notes:
+- In the first run both retried answers were real errors caught by the checks: one cited 26 events that no tool had returned, one called shown-only statistics "across all matching events". Autocite cannot fix either, so the improvement from 10 to 12 on the original questions is partly run-to-run variation.
+- The fresh held-out set was written after the prompt and autocite were frozen and run once. No check fired on it, so it shows that the answers passed, not that the checks catch errors.
+- The earlier claims-only path (no tools) passed 8 of 8 on the first held-out set, with autocite on.
+- Verified means grounded, not relevant: an answer can correctly say the records cannot answer "Fed held rates steady" and still add statistics over all FOMC events.
+- Absence statements ("the database contains 0 events ...") are not verified, because the number check allows bare numbers. Medians and differences are grounded in the tool output but not checked per metric.
+- Samples are small. The free-tier Gemini API returned intermittent 503/504 errors; runs were resumed and fallback was disabled.
