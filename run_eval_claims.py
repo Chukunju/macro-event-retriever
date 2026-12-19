@@ -20,6 +20,9 @@ if "--pin" in sys.argv:
 AUTOCITE = "--autocite" in sys.argv
 if AUTOCITE:
     MODEL = MODEL + "-autocite"
+if "--heldout" in sys.argv:
+    from eval.heldout import HELDOUT_QUESTIONS as FAITHFULNESS_QUESTIONS
+    MODEL = MODEL + "-heldout"
 RUNS = config.ROOT / "eval" / f"claims_runs_{MODEL}.jsonl"
 REPORT = config.ROOT / "eval" / f"results_claims_{MODEL}.md"
 
