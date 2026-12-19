@@ -1,0 +1,16 @@
+# Claim-verified faithfulness (gemini-3.5-flash-lite-pinned)
+
+12 questions completed of 12. Every number stated for a single event is a claim checked against the dataset, on top of the original validator.
+
+| Measure | Result |
+|---|---|
+| Passed on first attempt | 10 of 12 (83%) |
+| Passed after at most one retry | 11 of 12 (92%) |
+| Mean attempts | 1.17 |
+| Claims made (total) | 151 |
+| Wrong claims caught on first attempt | 0 |
+| Questions where only the claim check caught a problem on first attempt | 0 |
+
+Remaining failures:
+
+- a sentence with numbers has no citation (1)

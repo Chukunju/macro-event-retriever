@@ -14,7 +14,7 @@ Each entry is {"event_id": "...", "metric": "...", "window": "...", "value": 0.0
 - value is the signed number exactly as written in that event's record (percent, or bp for US10Y).
 Use the event_id of the record the number comes from. Numbers from the statistics block are not claims. Do not make a claim you did not state in the summary.
 
-Citation reminder: every sentence in the summary that contains a digit, including a closing sentence about the statistics or the number of events, must end with at least one event ID in square brackets, for example [FOMC-2022-06-15]. If a sentence has no event-specific content, write it without digits."""
+Citation reminder: every sentence in the summary that contains a digit, including a closing sentence about the statistics or the number of events, must end with at least one event ID in square brackets, for example [FOMC-2022-06-15]. If a sentence has no event-specific content, write it without digits.\n\nA sentence that summarizes the statistics block (for example "reactions were mixed", a median, or a range) must also end with citations: list every event ID from the records, for example [CPI-2022-06-10][CPI-2022-07-13][CPI-2022-08-10]."""
 
 SYSTEM_PROMPT_V2 = SYSTEM_PROMPT + CLAIMS_ADDENDUM
 
