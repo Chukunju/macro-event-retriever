@@ -1,0 +1,80 @@
+import json
+from types import SimpleNamespace as NS
+
+from src.generation.agent import run_agent
+from src.generation.agent_gemini import _clean
+from src.generation.tools import EventTools, tool_specs
+
+A = [("FOMC-2022-06-15", {"SPY_d0_pct": 1.0, "US10Y_d0_bp": -8.8}),
+     ("FOMC-2022-09-21", {"SPY_d0_pct": -2.0, "US10Y_d0_bp": -6.1})]
+
+
+def fake_retrieve(query, col, emb, k=5):
+    parsed = NS(event_type="FOMC", surprise_label=None, fed_regime=None, direction="hike",
+                target_bp=None, target_yoy=None, target_mom=None)
+    return NS(precedents=[NS(event_id=i, metadata=m, context_text=f"[{i}] record") for i, m in A],
+              exact_matches=41, relaxed=False, parsed=parsed)
+
+
+def tools():
+    return EventTools(retrieve_fn=fake_retrieve, meta_loader=lambda ids: {})
+
+
+def final(value=1.0):
+    return json.dumps({"summary": "The S&P 500 moved +1.00% on the day [FOMC-2022-06-15].",
+                       "cited_events": ["FOMC-2022-06-15"], "limitations": "",
+                       "claims": [{"event_id": "FOMC-2022-06-15", "metric": "SPY", "window": "d0", "value": value}]})
+
+
+SEARCH = ("", [("search_events", {"query": "Fed hike", "k": 2})], None)
+
+
+class Script:
+    def __init__(self, items):
+        self.items, self.calls = list(items), []
+
+    def __call__(self, system, messages, allow_tools):
+        self.calls.append((list(messages), allow_tools))
+        item = self.items.pop(0)
+        return item if isinstance(item, tuple) else (item, [], None)
+
+
+def run(script, **kw):
+    return run_agent("q", script, tools(), use_base_validator=False, **kw)
+
+
+def test_search_then_answer_verifies():
+    r = run(Script([SEARCH, final()]))
+    assert r["verified"] and r["attempts"] == 1 and r["tool_calls"][0]["name"] == "search_events"
+
+
+def test_wrong_claim_is_fed_back_and_fixed():
+    s = Script([SEARCH, final(3.0), final(1.0)])
+    r = run(s)
+    assert r["verified"] and r["attempts"] == 2
+    assert "stated +3" in s.calls[2][0][-1]["text"]
+
+
+def test_answering_without_any_tool_fails_then_recovers():
+    r = run(Script([final(), SEARCH, final()]))
+    assert r["verified"] and r["attempts"] == 2
+    assert r["first_attempt"]["no_tool"]
+
+
+def test_tool_rounds_are_capped():
+    s = Script([SEARCH, SEARCH, final()])
+    r = run(s, max_tool_rounds=2)
+    assert [c[1] for c in s.calls] == [True, True, False] and r["tool_rounds"] == 2
+
+
+def test_invalid_tool_arguments_are_logged_not_fatal():
+    bad = ("", [("search_events", {"query": "x", "k": 99})], None)
+    r = run(Script([bad, SEARCH, final()]))
+    assert r["tool_calls"][0]["error"] is True and r["verified"]
+
+
+def test_schema_is_cleaned_for_gemini():
+    for s in tool_specs():
+        c = _clean(s["parameters"])
+        assert c["type"] == "OBJECT" and "title" not in c
+        assert all("default" not in p and "title" not in p for p in c["properties"].values())
