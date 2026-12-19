@@ -26,6 +26,15 @@ RETRY_HINT = ("\nFix every problem and return the JSON object only. Every senten
               "Describe statistics exactly as the tool's stats_scope says.")
 
 
+GLOSSARY_SOURCE = "Glossary: day 0; 5 trading days; 20 trading days."
+
+
+def validator_source(sources):
+    """Source text the number check compares against: the tool results plus the window labels the prompt's
+    glossary defines, so "day-0" or "5 trading days" are not read as ungrounded numbers."""
+    return "\n".join(sources) + "\n" + GLOSSARY_SOURCE
+
+
 def _totals(name, res):
     if name == "search_events" and "n_matching_events" in res:
         return {res["n_matching_events"]}
@@ -47,7 +56,7 @@ def _checks(text, tools, sources, totals, all_scope, use_base_validator):
         claim_errs = verify_claims(ans.claims, tools.seen, ids)
         if use_base_validator:
             rep = validate_answer({"summary": ans.summary, "cited_events": ans.cited_events,
-                                   "limitations": ans.limitations}, "\n".join(sources), ids)
+                                   "limitations": ans.limitations}, validator_source(sources), ids)
             base_errs = list(rep.errors)
         both = ans.summary + " " + ans.limitations
         count_errs = check_counts(both, totals or None) + ([] if all_scope else check_scope(both))

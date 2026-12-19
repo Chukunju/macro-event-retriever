@@ -104,3 +104,17 @@ def tools_all():
 def test_scope_phrase_allowed_when_statistics_cover_all_matches():
     r = run_agent("q", Script([SEARCH, final_scoped()]), tools_all(), use_base_validator=False)
     assert r["verified"] and r["attempts"] == 1
+
+
+from src.generation.agent import validator_source
+from src.generation.validator import _allowed_sets, _ungrounded
+
+
+def test_window_labels_are_not_flagged_as_ungrounded_numbers():
+    allowed = _allowed_sets(validator_source(['{"median": 1.0}']))
+    assert _ungrounded("The median day-0 move was +1.00% over 5 trading days and 20 trading days.", allowed) == []
+
+
+def test_invented_numbers_are_still_flagged():
+    allowed = _allowed_sets(validator_source(['{"median": 1.0}']))
+    assert _ungrounded("The median move was +7.77%.", allowed)
