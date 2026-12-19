@@ -16,7 +16,10 @@ def arg(name, default=None):
 
 
 MODEL = arg("--model", config.LLM_MODEL)
-if "--heldout" in sys.argv:
+if "--heldout2" in sys.argv:
+    from eval.heldout2 import HELDOUT2_QUESTIONS as QUESTIONS
+    SUFFIX = "-heldout2"
+elif "--heldout" in sys.argv:
     from eval.heldout import HELDOUT_QUESTIONS as QUESTIONS
     SUFFIX = "-heldout"
 else:
@@ -52,7 +55,7 @@ def run():
                    "n_tool_calls": len(out["tool_calls"]),
                    "tools": [c["name"] for c in out["tool_calls"]],
                    "tool_errors": sum(c["error"] for c in out["tool_calls"]),
-                   "n_claims": len(out["claims"]), "errors": out["errors"], "summary": out["summary"], "limitations": out["limitations"],
+                   "n_claims": len(out["claims"]), "n_autocited": len(out.get("autocited", [])), "errors": out["errors"], "summary": out["summary"], "limitations": out["limitations"],
                    "seconds": round(time.time() - t, 1)}
             print(("VERIFIED" if rec["verified"] else "NOT VERIFIED"),
                   f"({rec['attempts']} attempt(s), {rec['n_tool_calls']} tool call(s)):", q)
