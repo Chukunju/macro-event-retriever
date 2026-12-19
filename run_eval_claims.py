@@ -23,6 +23,8 @@ if AUTOCITE:
 if "--heldout" in sys.argv:
     from eval.heldout import HELDOUT_QUESTIONS as FAITHFULNESS_QUESTIONS
     MODEL = MODEL + "-heldout"
+if "--tag" in sys.argv:
+    MODEL = MODEL + "-" + sys.argv[sys.argv.index("--tag") + 1]
 RUNS = config.ROOT / "eval" / f"claims_runs_{MODEL}.jsonl"
 REPORT = config.ROOT / "eval" / f"results_claims_{MODEL}.md"
 
@@ -47,8 +49,8 @@ def run():
             out = ask_verified(q, res, autocite=AUTOCITE)
             f = out.get("first_attempt") or {"schema": [], "claims": [], "base": []}
             rec = {"question": q, "verified": out["verified"], "attempts": out["attempts"],
-                   "first_ok": not (f["schema"] or f["claims"] or f["base"]),
-                   "first_schema": f["schema"], "first_claims": f["claims"], "first_base": f["base"],
+                   "first_ok": not (f["schema"] or f["claims"] or f["base"] or f.get("counts")),
+                   "first_schema": f["schema"], "first_claims": f["claims"], "first_base": f["base"], "first_counts": f.get("counts", []),
                    "n_claims": len(out["claims"]), "n_autocited": len(out.get("autocited", [])), "errors": out["errors"], "seconds": round(time.time() - t, 1)}
             print(("VERIFIED" if rec["verified"] else "NOT VERIFIED"), f"({rec['attempts']} attempt(s)):", q)
         except Exception as e:
@@ -68,6 +70,7 @@ def summarize():
     first_ok = sum(r["first_ok"] for r in recs)
     final_ok = sum(r["verified"] for r in recs)
     claim_err = sum(len(r["first_claims"]) for r in recs)
+    count_err = sum(len(r.get("first_counts", [])) for r in recs)
     claims_only = sum(1 for r in recs if r["first_claims"] and not r["first_base"] and not r["first_schema"])
     cats = Counter(e.split(":")[0][:60] for r in recs if not r["verified"] for e in r["errors"])
     lines = [f"# Claim-verified faithfulness ({MODEL})", "",
@@ -79,6 +82,7 @@ def summarize():
              f"| Answers where autocite added citations | {sum(1 for r in recs if r.get('n_autocited')) } of {n} |",
              f"| Claims made (total) | {sum(r['n_claims'] for r in recs)} |",
              f"| Wrong claims caught on first attempt | {claim_err} |",
+             f"| Count contradictions caught on first attempt | {count_err} |",
              f"| Questions where only the claim check caught a problem on first attempt | {claims_only} |"]
     if cats:
         lines += ["", "Remaining failures:", ""] + [f"- {k} ({v})" for k, v in cats.items()]

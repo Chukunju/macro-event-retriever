@@ -1,9 +1,10 @@
 """Claim-verified answers: generate -> schema check -> verify every claim against the dataset
--> one retry with the errors fed back -> else verified=False (the app shows NOT VERIFIED).
+-> count-consistency check -> one retry with the errors fed back -> else verified=False.
 Optional autocite: attach the retrieved event ids to uncited sentences whose numbers are all grounded."""
 import re
 
 from src.generation.claims import load_meta, parse_structured, verify_claims
+from src.generation.counts import check_counts
 from src.generation.llm import gemini_llm
 from src.generation.prompt import SYSTEM_PROMPT, build_user_message
 from src.generation.validator import ID_RE, SENTENCE_SPLIT, _allowed_sets, _numbers, _ungrounded, validate_answer
@@ -24,7 +25,9 @@ A sentence that summarizes the statistics block (for example "reactions were mix
 SYSTEM_PROMPT_V2 = SYSTEM_PROMPT + CLAIMS_ADDENDUM
 
 RETRY_HINT = ("\nFix every problem and return the JSON object only. A sentence with numbers but no citation "
-              "must either end with the event IDs it relies on in square brackets or be rewritten without numbers.")
+              "must either end with the event IDs it relies on in square brackets or be rewritten without numbers. "
+              "If a count is flagged, call the events shown \"the N retrieved events\" and use \"matching events\" "
+              "only for the total given in the retrieval notes.")
 
 
 def autocite(summary, retrieved_ids, source_text):
@@ -57,16 +60,19 @@ def _out(ans, retrieved_ids, verified, errors, attempts, first, autocited):
     }
 
 
+_autocite = autocite
+
+
 def answer_with_claims(user_message, retrieved_ids, meta_by_id, llm, max_attempts=2,
-                       use_base_validator=True, autocite=False):
+                       use_base_validator=True, autocite=False, n_matching=None):
     msg, ans, errors, first, fixed = user_message, None, [], None, []
     for attempt in range(1, max_attempts + 1):
         text = llm(SYSTEM_PROMPT_V2, msg)
         ans, err = parse_structured(text)
         schema_errs = [err] if err else []
-        claim_errs, base_errs, fixed = [], [], []
+        claim_errs, base_errs, count_errs, fixed = [], [], [], []
         if ans is not None:
-            if autocite_enabled(autocite):
+            if autocite:
                 ans.summary, fixed = _autocite(ans.summary, retrieved_ids, user_message)
             claim_errs = verify_claims(ans.claims, meta_by_id, retrieved_ids)
             if use_base_validator:
@@ -74,21 +80,15 @@ def answer_with_claims(user_message, retrieved_ids, meta_by_id, llm, max_attempt
                     {"summary": ans.summary, "cited_events": ans.cited_events, "limitations": ans.limitations},
                     user_message, list(retrieved_ids))
                 base_errs = list(rep.errors)
-        errors = schema_errs + claim_errs + base_errs
+            count_errs = check_counts(ans.summary + " " + ans.limitations, n_matching)
+        errors = schema_errs + claim_errs + base_errs + count_errs
         if attempt == 1:
-            first = {"schema": schema_errs, "claims": claim_errs, "base": base_errs}
+            first = {"schema": schema_errs, "claims": claim_errs, "base": base_errs, "counts": count_errs}
         if not errors:
             return _out(ans, retrieved_ids, True, [], attempt, first, fixed)
         msg = (user_message + "\n\nYour previous answer failed these checks:\n"
                + "\n".join(f"- {e}" for e in errors) + RETRY_HINT)
     return _out(ans, retrieved_ids, False, errors, max_attempts, first, fixed)
-
-
-def autocite_enabled(flag):
-    return bool(flag)
-
-
-_autocite = autocite
 
 
 def ask_verified(query, result, llm=None, **kw):
@@ -97,5 +97,6 @@ def ask_verified(query, result, llm=None, **kw):
         return {"summary": "No historical precedents matched this question, so there is nothing to ground an answer in.",
                 "cited_events": [], "limitations": "", "claims": [], "retrieved_events": [],
                 "verified": True, "errors": [], "attempts": 0, "autocited": [],
-                "first_attempt": {"schema": [], "claims": [], "base": []}}
-    return answer_with_claims(build_user_message(query, result), ids, load_meta(ids), llm or gemini_llm, **kw)
+                "first_attempt": {"schema": [], "claims": [], "base": [], "counts": []}}
+    return answer_with_claims(build_user_message(query, result), ids, load_meta(ids), llm or gemini_llm,
+                              n_matching=result.exact_matches, **kw)
