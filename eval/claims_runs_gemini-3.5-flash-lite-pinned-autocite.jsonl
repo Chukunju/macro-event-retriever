@@ -10,3 +10,4 @@
 {"question": "How did markets react when CPI came in in line while the Fed was on hold?", "verified": true, "attempts": 1, "first_ok": true, "first_schema": [], "first_claims": [], "first_base": [], "n_claims": 10, "n_autocited": 0, "errors": [], "seconds": 3.1}
 {"question": "The most recent time the Fed cut rates", "verified": true, "attempts": 1, "first_ok": true, "first_schema": [], "first_claims": [], "first_base": [], "n_claims": 12, "n_autocited": 0, "errors": [], "seconds": 2.9}
 {"question": "CPI came in hot with the Fed cutting rates", "verified": true, "attempts": 1, "first_ok": true, "first_schema": [], "first_claims": [], "first_base": [], "n_claims": 20, "n_autocited": 0, "errors": [], "seconds": 3.7}
+{"question": "What happened when the Fed cut rates by 50 basis points?", "verified": true, "attempts": 1, "first_ok": true, "first_schema": [], "first_claims": [], "first_base": [], "n_claims": 9, "n_autocited": 0, "errors": [], "seconds": 3.8}
