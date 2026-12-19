@@ -2,7 +2,9 @@
 and the final answer goes through the same claim, citation, count and scope checks as answer_v2."""
 import json
 
-from src.generation.answer_v2 import CLAIMS_ADDENDUM
+import os
+
+from src.generation.answer_v2 import CLAIMS_ADDENDUM, autocite as _autocite
 from src.generation.claims import parse_structured, verify_claims
 from src.generation.counts import check_counts, check_scope
 from src.generation.prompt import SYSTEM_PROMPT
@@ -48,11 +50,14 @@ def _all_scope(res):
                for x in (res, res.get("a"), res.get("b")))
 
 
-def _checks(text, tools, sources, totals, all_scope, use_base_validator):
+def _checks(text, tools, sources, totals, all_scope, use_base_validator, autocite=False):
     ans, err = parse_structured(text)
     schema_errs, claim_errs, base_errs, count_errs = ([err] if err else []), [], [], []
+    fixed = []
     if ans is not None:
         ids = list(tools.seen)
+        if autocite:
+            ans.summary, fixed = _autocite(ans.summary, ids, validator_source(sources))
         claim_errs = verify_claims(ans.claims, tools.seen, ids)
         if use_base_validator:
             rep = validate_answer({"summary": ans.summary, "cited_events": ans.cited_events,
@@ -60,13 +65,15 @@ def _checks(text, tools, sources, totals, all_scope, use_base_validator):
             base_errs = list(rep.errors)
         both = ans.summary + " " + ans.limitations
         count_errs = check_counts(both, totals or None) + ([] if all_scope else check_scope(both))
-    return ans, schema_errs, claim_errs, base_errs, count_errs
+    return ans, schema_errs, claim_errs, base_errs, count_errs, fixed
 
 
-def run_agent(question, step, tools, max_tool_rounds=4, max_attempts=2, use_base_validator=True):
+def run_agent(question, step, tools, max_tool_rounds=4, max_attempts=2, use_base_validator=True, autocite=None):
     """step(system, messages, allow_tools) -> (text, [(tool_name, args)], raw_model_turn)."""
     messages = [{"role": "user", "text": f"Question: {question}"}]
-    log, sources, totals, all_scope = [], [], set(), False
+    if autocite is None:
+        autocite = os.environ.get("AGENT_AUTOCITE") == "1"
+    log, sources, totals, all_scope, fixed = [], [], set(), False, []
     rounds = attempts = 0
     first, ans, errors = None, None, []
     while True:
@@ -86,7 +93,7 @@ def run_agent(question, step, tools, max_tool_rounds=4, max_attempts=2, use_base
             rounds += 1
             continue
         attempts += 1
-        ans, s_e, c_e, b_e, n_e = _checks(text, tools, sources, totals, all_scope, use_base_validator)
+        ans, s_e, c_e, b_e, n_e, fixed = _checks(text, tools, sources, totals, all_scope, use_base_validator, autocite)
         t_e = [] if log else ["no tool was called; call a tool and answer only from its results"]
         errors = s_e + c_e + b_e + n_e + t_e
         if attempts == 1:
@@ -105,5 +112,5 @@ def run_agent(question, step, tools, max_tool_rounds=4, max_attempts=2, use_base
         "claims": [c.model_dump() for c in ans.claims] if ans else [],
         "retrieved_events": list(tools.seen),
         "verified": not errors, "errors": errors, "attempts": attempts, "first_attempt": first,
-        "tool_calls": log, "tool_rounds": rounds,
+        "tool_calls": log, "tool_rounds": rounds, "autocited": fixed,
     }

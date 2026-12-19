@@ -118,3 +118,17 @@ def test_window_labels_are_not_flagged_as_ungrounded_numbers():
 def test_invented_numbers_are_still_flagged():
     allowed = _allowed_sets(validator_source(['{"median": 1.0}']))
     assert _ungrounded("The median move was +7.77%.", allowed)
+
+
+from src.generation.agent import _checks
+
+
+def test_autocite_attaches_ids_to_grounded_uncited_sentence():
+    t = tools()
+    t.seen = dict(A)
+    text = json.dumps({"summary": "The database holds 41 matching events.", "cited_events": [], "limitations": "", "claims": []})
+    src = ['{"n_matching_events": 41}']
+    ans, s, c, b, n, fixed = _checks(text, t, src, {41}, True, False, autocite=True)
+    assert fixed and "[FOMC-2022-06-15]" in ans.summary
+    ans, s, c, b, n, fixed = _checks(text, t, src, {41}, True, False, autocite=False)
+    assert fixed == []
