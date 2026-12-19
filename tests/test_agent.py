@@ -78,3 +78,13 @@ def test_schema_is_cleaned_for_gemini():
         c = _clean(s["parameters"])
         assert c["type"] == "OBJECT" and "title" not in c
         assert all("default" not in p and "title" not in p for p in c["properties"].values())
+
+def final_scoped():
+    d = json.loads(final())
+    d["summary"] += " This holds across all matching events [FOMC-2022-06-15]."
+    return json.dumps(d)
+
+
+def test_scope_overreach_is_flagged_and_retried():
+    r = run(Script([SEARCH, final_scoped(), final()]))
+    assert r["verified"] and r["attempts"] == 2 and r["first_attempt"]["counts"]

@@ -56,3 +56,21 @@ def test_without_a_known_total_nothing_is_flagged():
     r = answer_with_claims("msg", IDS, META, Seq([_ans(" It covers all 5 matching events [CPI-2000-01-14].")]),
                            use_base_validator=False)
     assert r["verified"] and r["attempts"] == 1
+
+from src.generation.counts import check_scope
+
+
+def test_counts_accept_any_of_several_totals():
+    t = "Of 118 total matching events and 106 matching events, five each were shown."
+    assert check_counts(t, {118, 106}) == []
+    assert check_counts("There were 50 matching events.", {118, 106})
+
+
+def test_scope_flags_all_matching_events_for_statistics():
+    assert check_scope("Comparing the two situations across all matching database events shows differences.")
+    assert check_scope("The statistics cover all 118 matching events.")
+
+
+def test_scope_does_not_flag_honest_limitation():
+    assert check_scope("The statistics cover 5 hot CPI events out of 118 total matching events.") == []
+    assert check_scope("Only 5 of the 118 matching events were shown.") == []
