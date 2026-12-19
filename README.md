@@ -1,4 +1,4 @@
-﻿# Macro Event Impact Retriever
+# Macro Event Impact Retriever
 
 Ask how US markets reacted to past inflation (CPI) reports and Federal Reserve rate changes. Summaries are written from retrieved, dated records, and an automatic check tests every cited event and number. An answer that still fails after one retry is shown with a red **NOT VERIFIED** banner.
 
@@ -87,7 +87,7 @@ curl -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" \
   -d '{"question": "Fed hiked rates by 75 basis points", "k": 5, "with_answer": false}'
 ```
 
-Tests (127 test cases, written to run without API keys):
+Tests (138 test cases, written to run without API keys):
 
 ```bash
 pip install -r requirements-dev.txt
@@ -216,3 +216,38 @@ CPI release history and the Fed funds target come from FRED/ALFRED (Federal Rese
 
 Released under the [MIT License](LICENSE).
 
+
+## Milestone 2: retrieval evaluation and claim-level verification
+
+### Ranking evaluation (53 queries over 396 events)
+Graded relevance comes from event metadata (surprise label, Fed stance, size, year, inflation level), not from the text the retrievers search. 12 queries were written first and 41 more afterwards. Phrasings are deliberately paraphrased. Reproduce with `python run_eval_ranking.py --rerank`.
+
+| System | Precision@5 | Recall@20 | MRR | nDCG@10 |
+|---|---|---|---|---|
+| Dense (MiniLM) | 0.28 | 0.42 | 0.46 | 0.45 |
+| BM25 | 0.18 | 0.35 | 0.25 | 0.29 |
+| Hybrid (RRF) | 0.28 | 0.41 | 0.38 | 0.41 |
+| Hybrid + cross-encoder | 0.39 | 0.45 | 0.56 | 0.54 |
+
+Against dense, the paired nDCG@10 difference is +0.10 for hybrid + cross-encoder (95% bootstrap interval +0.03 to +0.18, stable under leave-one-out). BM25 is worse (-0.15) and plain hybrid is indistinguishable from dense (-0.04, interval -0.11 to +0.04): the cross-encoder, not the fusion, produces the gain. BM25 wins on literal phrasing such as "in line with the recent trend". Queries about numeric levels ("inflation above six percent") score 0.00 for every system because the event text does not state that figure; the full system handles them through the query parser.
+
+### Claim-level verification
+Every number the model states for one event is a claim (event, metric, window, value) validated with a Pydantic schema and checked against the dataset, so a real number attached to the wrong event is rejected (covered by unit tests). Optional autocite appends the retrieved event IDs to a sentence with no citation, only when all of its numbers appear in the supplied records, and records that it did. A count check rejects phrases such as "all 5 matching events" when retrieval reported a different total.
+
+All runs use `gemini-3.5-flash-lite` with model fallback disabled (`--pin`).
+
+| Setup | Questions | First attempt | After one retry |
+|---|---|---|---|
+| Prompt v1 | 12 | 10 | 11 |
+| Prompt v2 | 12 | 11 | 11 |
+| Prompt v2 + autocite | 12 | 12 | 12 |
+| + count check | 12 | 11 | 12 |
+| + count check, held-out questions | 8 | 8 | 8 |
+
+Notes: the 12 questions were used to develop the prompt and autocite rule, so those rows are upper bounds; the 8 held-out questions were written afterwards and not tuned on. No wrong claim appeared in any live run, so the claim check has never fired on real output; it is a guarantee, not a measured gain. The count check fired once in 20 questions. Samples are small, and model output varies between runs.
+
+### Known gaps
+- Claims cover only numbers the model declares; the original validator is the backstop for the rest.
+- The count check recognises only phrases using "matching", "total" or "in the database".
+- Rule-graded relevance can favour lexical search on easy phrasings.
+- The free-tier Gemini API returns intermittent 503 errors; fallback models are disabled in benchmarks and enabled in the app.
