@@ -106,3 +106,30 @@ def test_compare_uses_all_matches_per_side_and_reports_units():
     out = _mk().call("compare_situations", {"situation_a": "Fed hike", "situation_b": "Fed hike again", "k": 3})
     assert out["a"]["stats_scope"] == "all_matching" and out["a"]["stats_cover_n"] == 4
     assert out["median_difference"]["SPY_d0"]["unit"] == "pct"
+
+
+def _mk_years():
+    metas = [{"year": 2008, "SPY_d0_pct": -1.0}, {"year": 2008, "SPY_d0_pct": 3.0}, {"year": 2019, "SPY_d0_pct": 0.5}]
+
+    def fn(query, col, emb, k=5):
+        return NS(precedents=[NS(event_id=i, metadata=m, context_text=f"[{i}] record") for i, m in A[:k]],
+                  exact_matches=3, relaxed=False, parsed=_p(), all_matches=metas)
+    return EventTools(retrieve_fn=fn, meta_loader=lambda ids: {})
+
+
+def test_year_in_query_restricts_statistics_to_that_year():
+    out = _mk_years().call("search_events", {"query": "rate cuts in 2008", "k": 2})
+    assert out["stats_scope"] == "all_matching_in_years" and out["requested_years"] == [2008]
+    assert out["n_matching_in_years"] == 2 and out["n_matching_events"] == 3
+    assert out["stats"]["SPY_d0"]["n"] == 2 and out["stats"]["SPY_d0"]["median"] == 1.0
+
+
+def test_year_range_is_expanded():
+    out = _mk_years().call("search_events", {"query": "cuts between 2008 and 2019", "k": 2})
+    assert out["requested_years"][0] == 2008 and out["requested_years"][-1] == 2019
+    assert out["n_matching_in_years"] == 3
+
+
+def test_no_year_leaves_scope_unchanged():
+    out = _mk_years().call("search_events", {"query": "rate cuts", "k": 2})
+    assert out["stats_scope"] == "all_matching" and out["n_matching_in_years"] is None

@@ -3,6 +3,7 @@ computed here from the dataset, so the model never does statistics itself.
 Statistics follow the same rule as the original pipeline (context.stats_for): over ALL events matching the
 filters, unless the question asks for the latest events or a numeric target, then over the shown events only.
 Each result says which in stats_scope."""
+import re
 from statistics import median
 
 from pydantic import BaseModel, Field, ValidationError
@@ -34,7 +35,7 @@ class CompareArgs(BaseModel):
 TOOL_MODELS = {"search_events": SearchEventsArgs, "get_reaction_stats": ReactionStatsArgs,
                "compare_situations": CompareArgs}
 TOOL_DESCRIPTIONS = {
-    "search_events": "Find historical CPI releases and Fed rate changes that match a situation. Returns the total number of matching events, a few example records, and reaction statistics (stats_scope says whether they cover all matching events or only the examples).",
+    "search_events": "Find historical CPI releases and Fed rate changes that match a situation. Returns the total number of matching events, a few example records, and reaction statistics (stats_scope says whether they cover all matching events or only the examples). If the query names a year or a range of years, the statistics cover only matching events from those years (stats_scope says so and n_matching_in_years gives their count); n_matching_events is always the total across all years.",
     "get_reaction_stats": "Compute median, range and up-count of market reactions (SPY, US10Y, DXY, GOLD; day 0, 5 and 20 trading days) for specific event ids.",
     "compare_situations": "Search two situations and return reaction statistics for each plus the difference of medians (a minus b). stats_scope says whether each side's statistics cover all matching events or only the examples.",
 }
@@ -60,12 +61,32 @@ def _stats(metas):
     return out
 
 
-def _scope(res):
+_R1 = re.compile(r"\b(?:between|from)\s+((?:19|20)\d{2})\s+(?:and|to|through)\s+((?:19|20)\d{2})\b", re.I)
+_R2 = re.compile(r"\b((?:19|20)\d{2})\s*(?:-|\u2013|to|through)\s*((?:19|20)\d{2})\b", re.I)
+_Y = re.compile(r"\b((?:19|20)\d{2})\b")
+
+
+def _years(query):
+    """Years named in the query: a single year, a list, or a range ("between 2004 and 2006", "2004-2006")."""
+    q = query or ""
+    m = _R1.search(q) or _R2.search(q)
+    if m:
+        lo, hi = sorted((int(m.group(1)), int(m.group(2))))
+        return list(range(lo, hi + 1))
+    return sorted({int(y) for y in _Y.findall(q)})
+
+
+def _scope(res, query=""):
     """Mirror of context.stats_for: (covers_all_matches, metadata list the statistics are computed over)."""
     all_m = list(getattr(res, "all_matches", None) or [])
     p = res.parsed
     use_all = len(all_m) > len(res.precedents) and not getattr(p, "recent", False) and not describe_targets(p)
-    return use_all, (all_m if use_all else [x.metadata for x in res.precedents])
+    if use_all:
+        yrs = _years(query)
+        if yrs:
+            return "all_matching_in_years", [m for m in all_m if m.get("year") in yrs], yrs
+        return "all_matching", all_m, []
+    return "shown_only", [x.metadata for x in res.precedents], []
 
 
 class EventTools:
@@ -78,6 +99,7 @@ class EventTools:
         if self._retrieve is None:
             from src.retrieval.retriever import retrieve
             self._retrieve = retrieve
+        self._last_query = query
         res = self._retrieve(query, self.collection, self.embedder, k=k)
         for p in res.precedents:
             self.seen[p.event_id] = p.metadata
@@ -85,12 +107,12 @@ class EventTools:
 
     def search_events(self, a: SearchEventsArgs):
         res = self._search(a.query, a.k)
-        use_all, metas = _scope(res)
+        scope, metas, yrs = _scope(res, self._last_query)
         return {"n_matching_events": res.exact_matches, "n_shown": len(res.precedents),
                 "filters": describe_filters(res.parsed), "preferred_values": describe_targets(res.parsed),
                 "relaxed": bool(res.relaxed),
                 "events": [{"event_id": p.event_id, "record": p.context_text} for p in res.precedents],
-                "stats_scope": "all_matching" if use_all else "shown_only",
+                "stats_scope": scope, "requested_years": yrs, "n_matching_in_years": (len(metas) if scope == "all_matching_in_years" else None),
                 "stats_cover_n": len(metas), "stats": _stats(metas)}
 
     def get_reaction_stats(self, a: ReactionStatsArgs):
@@ -108,11 +130,11 @@ class EventTools:
 
     def _side(self, query, k):
         res = self._search(query, k)
-        use_all, metas = _scope(res)
+        scope, metas, yrs = _scope(res, self._last_query)
         return {"situation": query, "n_matching_events": res.exact_matches,
                 "filters": describe_filters(res.parsed),
                 "event_ids": [p.event_id for p in res.precedents],
-                "stats_scope": "all_matching" if use_all else "shown_only",
+                "stats_scope": scope, "requested_years": yrs, "n_matching_in_years": (len(metas) if scope == "all_matching_in_years" else None),
                 "stats_cover_n": len(metas), "stats": _stats(metas)}
 
     def compare_situations(self, a: CompareArgs):

@@ -132,3 +132,10 @@ def test_autocite_attaches_ids_to_grounded_uncited_sentence():
     assert fixed and "[FOMC-2022-06-15]" in ans.summary
     ans, s, c, b, n, fixed = _checks(text, t, src, {41}, True, False, autocite=False)
     assert fixed == []
+
+
+from src.generation.agent import _totals
+
+
+def test_totals_include_the_in_year_count():
+    assert _totals("search_events", {"n_matching_events": 34, "n_matching_in_years": 7}) == {34, 7}

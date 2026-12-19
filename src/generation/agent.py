@@ -39,14 +39,21 @@ def validator_source(sources):
 
 def _totals(name, res):
     if name == "search_events" and "n_matching_events" in res:
-        return {res["n_matching_events"]}
+        out = {res["n_matching_events"]}
+        if res.get("n_matching_in_years") is not None:
+            out.add(res["n_matching_in_years"])
+        return out
     if name == "compare_situations" and isinstance(res.get("a"), dict):
-        return {res["a"]["n_matching_events"], res["b"]["n_matching_events"]}
+        s = {res["a"]["n_matching_events"], res["b"]["n_matching_events"]}
+        for side in (res["a"], res["b"]):
+            if side.get("n_matching_in_years") is not None:
+                s.add(side["n_matching_in_years"])
+        return s
     return set()
 
 
 def _all_scope(res):
-    return any(isinstance(x, dict) and x.get("stats_scope") == "all_matching"
+    return any(isinstance(x, dict) and str(x.get("stats_scope", "")).startswith("all_matching")
                for x in (res, res.get("a"), res.get("b")))
 
 
