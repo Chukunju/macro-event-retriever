@@ -7,3 +7,5 @@ data/processed/
 chroma_db/
 .ipynb_checkpoints/
 .DS_Store
+
+memory/

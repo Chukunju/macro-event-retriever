@@ -147,6 +147,15 @@ class EventTools:
                              "unit": x["unit"]}
         return {"a": sa, "b": sb, "median_difference": diff}
 
+    def preload(self, ids):
+        """Load metadata for event ids shown in earlier turns, so claims about them can still be verified."""
+        need = [i for i in dict.fromkeys(ids) if i not in self.seen]
+        if need:
+            loaded = (self._load or load_meta)(need)
+            for i in need:
+                if loaded.get(i):
+                    self.seen[i] = loaded[i]
+
     def call(self, name, args):
         model = TOOL_MODELS.get(name)
         if model is None:
