@@ -87,7 +87,7 @@ curl -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" \
   -d '{"question": "Fed hiked rates by 75 basis points", "k": 5, "with_answer": false}'
 ```
 
-Tests (167 test cases, written to run without API keys):
+Tests (175 test cases, written to run without API keys):
 
 ```bash
 pip install -r requirements-dev.txt
