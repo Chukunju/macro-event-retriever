@@ -198,6 +198,7 @@ eval/                  test cases and results
 tests/                 pytest suite
 docs/                  README images and the script that draws the charts
 run_*.py               pipeline, query and evaluation entry points
+scripts/               one-off patch and diagnostic scripts (not needed to run the project)
 ```
 
 **Stack:** Python, pandas, sentence-transformers (`all-MiniLM-L6-v2`), ChromaDB, Gemini API, FastAPI, Streamlit, Altair, pytest.
