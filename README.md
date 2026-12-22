@@ -277,3 +277,11 @@ Notes:
 - Verified means grounded, not relevant: an answer can correctly say the records cannot answer "Fed held rates steady" and still add statistics over all FOMC events.
 - Absence statements ("the database contains 0 events ...") are not verified, because the number check allows bare numbers. Medians and differences are grounded in the tool output but not checked per metric.
 - Samples are small. The free-tier Gemini API returned intermittent 503/504 errors; runs were resumed and fallback was disabled.
+
+## LangGraph workflow and conversational memory
+
+The tool-calling loop is also available as a LangGraph graph (`src/generation/agent_graph.py`) with nodes `start`, `model`, `tools`, `validate` and `retry`. It reuses the same tools and checks as the plain loop, and tests run both on the same scripted conversations and require identical verdicts, attempts, errors and tool calls. That covers four scripted scenarios, not the evaluation question sets, so the evaluation numbers above describe the plain loop.
+
+Memory is per conversation thread, stored by a SQLite checkpointer (`memory/agent_memory.sqlite`, not committed). The last three verified answers are given to the model as context, and the events they cite are reloaded so claims about them can still be checked; answers that failed verification are stored but never reused. Try it with `python run_chat.py --thread demo`: a follow-up such as "now compare that to cold CPI" refers to the earlier answer, and the memory survives a restart (checked by hand in one conversation, and by a test).
+
+Limits: earlier answers are treated as grounded text because they were verified, so a follow-up can repeat a number from them; the model's raw turns are not saved, so a turn cannot be resumed halfway; the rule that every answer must call a tool also fires on pure memory questions, which re-runs a search needlessly.
