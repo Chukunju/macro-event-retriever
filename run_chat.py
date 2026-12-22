@@ -15,6 +15,10 @@ def arg(name, default=None):
     return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
 
 
+if "--trace" in sys.argv:
+    from src.observability.tracing import DEFAULT_PATH, setup_tracing
+    setup_tracing()
+    print(f"Tracing to {DEFAULT_PATH}")
 thread = arg("--thread", "default")
 agent = GraphAgent(gemini_step(arg("--model")),
                    EventTools(get_collection(config.CHROMA_DIR), SentenceEmbedder()), sqlite_checkpointer())

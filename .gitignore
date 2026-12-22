@@ -9,3 +9,5 @@ chroma_db/
 .DS_Store
 
 memory/
+
+traces/

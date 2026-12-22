@@ -29,7 +29,7 @@ def parse_structured(text: str):
     try:
         return StructuredAnswer.model_validate(json.loads(text[start:end + 1])), None
     except (ValueError, ValidationError) as e:
-        return None, f"answer did not match the schema: {str(e)[:200]}"
+        return None, f"answer did not match the schema: {str(e)[:200]} (the response began with: {text[:100]!r})"
 
 
 def metric_key(metric: str, window: str) -> str:

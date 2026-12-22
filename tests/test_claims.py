@@ -42,3 +42,7 @@ def test_schema_rejects_bad_metric():
 def test_schema_accepts_good_json():
     ans, err = parse_structured('{"summary": "x", "claims": [{"event_id": "CPI-2000-01-14", "metric": "SPY", "window": "d0", "value": 1.36}]}')
     assert err is None and ans.claims[0].value == 1.36
+
+def test_schema_error_shows_how_the_response_began():
+    ans, err = parse_structured("Sorry, I cannot do that.")
+    assert ans is None and "began with" in err

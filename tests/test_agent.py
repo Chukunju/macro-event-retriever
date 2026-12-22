@@ -139,3 +139,8 @@ from src.generation.agent import _totals
 
 def test_totals_include_the_in_year_count():
     assert _totals("search_events", {"n_matching_events": 34, "n_matching_in_years": 7}) == {34, 7}
+
+
+def test_asset_names_with_digits_are_not_flagged():
+    allowed = _allowed_sets(validator_source(['{"median": 1.0}']))
+    assert _ungrounded("The median S&P 500 move and the 10-year yield differed.", allowed) == []

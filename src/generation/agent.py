@@ -28,7 +28,7 @@ RETRY_HINT = ("\nFix every problem and return the JSON object only. Every senten
               "Describe statistics exactly as the tool's stats_scope says.")
 
 
-GLOSSARY_SOURCE = "Glossary: day 0; 5 trading days; 20 trading days."
+GLOSSARY_SOURCE = "Glossary: day 0; 5 trading days; 20 trading days; S&P 500; 10-year Treasury yield."
 
 
 def validator_source(sources):

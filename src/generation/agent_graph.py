@@ -12,6 +12,7 @@ from langgraph.graph import END, START, StateGraph
 
 from src import config
 from src.generation.agent import AGENT_SYSTEM, RETRY_HINT, _all_scope, _checks, _totals
+from src.observability.tracing import current_context, set_attrs, span
 
 MEMORY_TURNS = 3
 
@@ -31,10 +32,26 @@ def _fresh():
                            text="", calls=[], raw=None, allow=True, done=False, ans=None, errors=[], fixed=[])
 
 
+def _traced(name, fn, holder):
+    """Wrap a graph node in a span that is a child of the turn's root span."""
+    def wrapper(state):
+        with span(f"agent.{name}", parent_ctx=holder.get("ctx")) as sp:
+            out = fn(state)
+            if sp is not None:
+                upd = out or {}
+                set_attrs(sp, attempts=upd.get("attempts"), rounds=upd.get("rounds"))
+                if name == "validate":
+                    set_attrs(sp, n_errors=len(upd.get("errors", [])), verified=not upd.get("errors"),
+                              final=("result" in upd))
+            return out
+    return wrapper
+
+
 def build_graph(step, tools, checkpointer=None, max_tool_rounds=4, max_attempts=2,
-                use_base_validator=True, autocite=None):
+                use_base_validator=True, autocite=None, holder=None):
     if autocite is None:
         autocite = os.environ.get("AGENT_AUTOCITE") == "1"
+    holder = holder if holder is not None else {}
     box = {"s": _fresh()}
 
     def start(state):
@@ -67,7 +84,10 @@ def build_graph(step, tools, checkpointer=None, max_tool_rounds=4, max_attempts=
         s.messages.append({"role": "model", "raw": s.raw, "text": s.text})
         results = []
         for name, args in s.calls:
-            res = tools.call(name, args)
+            with span("agent.tool_call", attrs={"tool": name}) as sp:
+                res = tools.call(name, args)
+                set_attrs(sp, error=("error" in res),
+                          query=str(args.get("query") or args.get("situation_a") or "")[:120])
             s.log.append({"name": name, "args": args, "error": "error" in res})
             s.sources.append(json.dumps(res, ensure_ascii=False))
             s.totals |= _totals(name, res)
@@ -115,11 +135,11 @@ def build_graph(step, tools, checkpointer=None, max_tool_rounds=4, max_attempts=
         return {"rounds": max_tool_rounds if s.log else state["rounds"]}
 
     g = StateGraph(AgentState)
-    g.add_node("start", start)
-    g.add_node("model", model)
-    g.add_node("tools", run_tools)
-    g.add_node("validate", validate)
-    g.add_node("retry", retry)
+    g.add_node("start", _traced("start", start, holder))
+    g.add_node("model", _traced("model", model, holder))
+    g.add_node("tools", _traced("tools", run_tools, holder))
+    g.add_node("validate", _traced("validate", validate, holder))
+    g.add_node("retry", _traced("retry", retry, holder))
     g.add_edge(START, "start")
     g.add_edge("start", "model")
     g.add_conditional_edges("model", after_model, {"tools": "tools", "validate": "validate"})
@@ -131,14 +151,22 @@ def build_graph(step, tools, checkpointer=None, max_tool_rounds=4, max_attempts=
 
 class GraphAgent:
     def __init__(self, step, tools, checkpointer=None, **kw):
-        self.graph = build_graph(step, tools, checkpointer, **kw)
+        self._holder = {}
+        self.graph = build_graph(step, tools, checkpointer, holder=self._holder, **kw)
 
     @staticmethod
     def _cfg(thread_id):
         return {"configurable": {"thread_id": thread_id}, "recursion_limit": 40}
 
     def ask(self, question, thread_id="default"):
-        return self.graph.invoke({"question": question}, self._cfg(thread_id))["result"]
+        with span("agent.ask", attrs={"thread_id": thread_id, "question_chars": len(question)}) as sp:
+            self._holder["ctx"] = current_context()
+            result = self.graph.invoke({"question": question}, self._cfg(thread_id))["result"]
+            set_attrs(sp, verified=result["verified"], attempts=result["attempts"],
+                      tool_rounds=result["tool_rounds"], n_tool_calls=len(result["tool_calls"]),
+                      n_claims=len(result["claims"]), n_autocited=len(result["autocited"]),
+                      error_count=len(result["errors"]))
+            return result
 
     def history(self, thread_id="default"):
         return list(self.graph.get_state(self._cfg(thread_id)).values.get("history", []))
