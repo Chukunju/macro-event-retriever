@@ -67,7 +67,11 @@ def _fetch(collection, where, include):
     return collection.get(include=include)
 
 
-def retrieve(query: str, collection, embedder, k: int = 5) -> RetrievalResult:
+def _has_numeric_target(parsed) -> bool:
+    return any(getattr(parsed, a, None) is not None for a in ("target_yoy", "target_mom", "target_bp"))
+
+
+def retrieve(query: str, collection, embedder, k: int = 5, reranker=None, pool: int = 30) -> RetrievalResult:
     parsed = parse_query(query)
 
     steps, dropped = [[]], []
@@ -111,5 +115,11 @@ def retrieve(query: str, collection, embedder, k: int = 5) -> RetrievalResult:
         score = sem if num is None else 0.5 * sem + 0.5 * num
         scored.append(Precedent(eid, round(score, 4), round(sem, 4), meta["context_text"], meta))
     scored.sort(key=lambda p: (-p.score, p.event_id))
+    if reranker is not None and not _has_numeric_target(parsed) and len(scored) > 1:
+        size = max(pool, k)
+        head, tail = scored[:size], scored[size:]
+        ce = reranker.score(query, [p.context_text for p in head])
+        head = [p for _, p in sorted(zip(ce, head), key=lambda x: (-x[0], x[1].event_id))]
+        scored = head + tail
     result.precedents = scored[:k]
     return result

@@ -4,6 +4,7 @@ Statistics follow the same rule as the original pipeline (context.stats_for): ov
 filters, unless the question asks for the latest events or a numeric target, then over the shown events only.
 Each result says which in stats_scope."""
 import re
+import os
 from statistics import median
 
 from pydantic import BaseModel, Field, ValidationError
@@ -89,9 +90,24 @@ def _scope(res, query=""):
     return "shown_only", [x.metadata for x in res.precedents], []
 
 
+_RERANKER = None
+
+
+def _env_reranker():
+    """A shared cross-encoder when AGENT_RERANK=1, otherwise None (the default)."""
+    global _RERANKER
+    if os.environ.get("AGENT_RERANK") != "1":
+        return None
+    if _RERANKER is None:
+        from src.retrieval.rerank import CrossEncoderReranker
+        _RERANKER = CrossEncoderReranker()
+    return _RERANKER
+
+
 class EventTools:
-    def __init__(self, collection=None, embedder=None, retrieve_fn=None, meta_loader=None):
+    def __init__(self, collection=None, embedder=None, retrieve_fn=None, meta_loader=None, reranker=None):
         self.collection, self.embedder = collection, embedder
+        self.reranker = reranker if reranker is not None else _env_reranker()
         self._retrieve, self._load = retrieve_fn, meta_loader
         self.seen = {}  # event_id -> metadata, for every event the model has been shown
 
@@ -100,7 +116,8 @@ class EventTools:
             from src.retrieval.retriever import retrieve
             self._retrieve = retrieve
         self._last_query = query
-        res = self._retrieve(query, self.collection, self.embedder, k=k)
+        kw = {"reranker": self.reranker} if self.reranker is not None else {}
+        res = self._retrieve(query, self.collection, self.embedder, k=k, **kw)
         for p in res.precedents:
             self.seen[p.event_id] = p.metadata
         return res
