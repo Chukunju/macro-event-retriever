@@ -337,3 +337,19 @@ The LangGraph agent can emit OpenTelemetry spans: one `agent.ask` span per turn 
 The offline benchmark above uses hybrid search plus a cross-encoder, but the live retriever applies the query parser's filters and then ranks by dense similarity. I added an optional step to the live path (`retrieve(..., reranker=..., pool=30)`, or `AGENT_RERANK=1` for the agent). It reorders the top 30 candidates with the cross-encoder. It is skipped for queries with a numeric target and for "latest" queries, and the statistics set is unchanged.
 
 On the same 47 queries (10 events returned), nDCG@10 went from 0.600 to 0.655. The paired difference is +0.055 (95% bootstrap interval +0.007 to +0.106), with 22 wins, 16 ties and 9 losses. The lower end of the interval is close to zero, a few queries gained a lot while a few got worse, and the configuration is dense plus cross-encoder, not hybrid. The queries were also used while developing the parser and are graded by metadata rules, so I treat this as a modest, preliminary gain. The reranker is off by default, and its effect on answer faithfulness has not been measured. Full per-query results are in `eval/results_rerank_live.md`.
+
+### Synthetic scaling benchmark (PostgreSQL + pgvector)
+
+The real corpus has 396 events, so every index type is instant on it. To see how the index types scale, `run_pg_bench.py` loads 100,000 synthetic vectors (384 dimensions, 200 Gaussian clusters) into a throwaway table and runs 200 top-10 cosine queries. Recall@10 is measured against the exact scan. This is **synthetic data, one local Docker Postgres, one run**, so it shows relative behaviour only.
+
+| Method | Setting | Median ms | p95 ms | Recall@10 | Index build s |
+|---|---|---|---|---|---|
+| Exact scan (no index) | - | 36.6 | 41.8 | 1.000 | - |
+| IVFFlat (lists=316) | probes=1 | 1.3 | 2.0 | 0.876 | 2.9 |
+| IVFFlat (lists=316) | probes=10 | 2.6 | 3.9 | 1.000 | 2.9 |
+| IVFFlat (lists=316) | probes=30 | 5.7 | 7.5 | 1.000 | 2.9 |
+| HNSW (m=16, ef_construction=64) | ef_search=10 | 2.2 | 4.0 | 0.803 | 36.7 |
+| HNSW (m=16, ef_construction=64) | ef_search=40 | 2.9 | 4.0 | 0.959 | 36.7 |
+| HNSW (m=16, ef_construction=64) | ef_search=100 | 3.0 | 4.4 | 0.986 | 36.7 |
+
+Both indexes cut median latency from about 37 ms to about 3 ms (roughly 13x) while keeping recall@10 above 0.95, and recall trades against latency through `probes` and `ef_search`. IVFFlat matched or beat HNSW here and built about 12x faster, but the clustered synthetic data suits IVFFlat's partitioning, so this should not be read as IVFFlat being better on real embeddings. The app itself still searches through Chroma.
