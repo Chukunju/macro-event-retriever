@@ -1,0 +1,17 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: macro
+      POSTGRES_PASSWORD: macro   # local development only
+      POSTGRES_DB: macro
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U macro -d macro"]
+      interval: 3s
+      retries: 20
+volumes:
+  pgdata:
