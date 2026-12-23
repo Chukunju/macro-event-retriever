@@ -220,17 +220,17 @@ Released under the [MIT License](LICENSE).
 
 ## Milestone 2: retrieval evaluation and claim-level verification
 
-### Ranking evaluation (53 queries over 396 events)
-Graded relevance comes from event metadata (surprise label, Fed stance, size, year, inflation level), not from the text the retrievers search. 12 queries were written first and 41 more afterwards. Phrasings are deliberately paraphrased. Reproduce with `python run_eval_ranking.py --rerank`.
+### Ranking evaluation (47 queries over 396 events)
+Graded relevance comes from event metadata (surprise label, Fed stance, size, year, inflation level), not from the text the retrievers search. 12 queries were written first and 41 more afterwards; 6 of those 41 were removed because their rules matched too few or too many events, leaving 47. Phrasings are deliberately paraphrased. Reproduce with `python run_eval_ranking.py --rerank`.
 
 | System | Precision@5 | Recall@20 | MRR | nDCG@10 |
 |---|---|---|---|---|
-| Dense (MiniLM) | 0.28 | 0.42 | 0.46 | 0.45 |
-| BM25 | 0.18 | 0.35 | 0.25 | 0.29 |
-| Hybrid (RRF) | 0.28 | 0.41 | 0.38 | 0.41 |
-| Hybrid + cross-encoder | 0.39 | 0.45 | 0.56 | 0.54 |
+| Dense (MiniLM) | 0.28 | 0.42 | 0.45 | 0.45 |
+| BM25 | 0.20 | 0.36 | 0.27 | 0.30 |
+| Hybrid (RRF) | 0.29 | 0.42 | 0.38 | 0.41 |
+| Hybrid + cross-encoder | 0.40 | 0.46 | 0.57 | 0.56 |
 
-Against dense, the paired nDCG@10 difference is +0.10 for hybrid + cross-encoder (95% bootstrap interval +0.03 to +0.18, stable under leave-one-out). BM25 is worse (-0.15) and plain hybrid is indistinguishable from dense (-0.04, interval -0.11 to +0.04): the cross-encoder, not the fusion, produces the gain. BM25 wins on literal phrasing such as "in line with the recent trend". Queries about numeric levels ("inflation above six percent") score 0.00 for every system because the event text does not state that figure; the full system handles them through the query parser.
+Against dense, the paired nDCG@10 difference is +0.11 for hybrid + cross-encoder (95% bootstrap interval +0.04 to +0.20, leave-one-out range +0.09 to +0.13); it wins on 22 queries, ties on 11 and loses on 14, so the gain is an average, not a uniform improvement. BM25 is worse (-0.14, interval -0.27 to -0.02) and plain hybrid is indistinguishable from dense (-0.03, interval -0.12 to +0.06): the cross-encoder, not the fusion, produces the gain. BM25 wins on literal phrasing such as "in line with the recent trend". Queries about numeric levels ("inflation above six percent") score 0.00 for every system because the event text does not state that figure; the full system handles them through the query parser.
 
 ### Claim-level verification
 Every number the model states for one event is a claim (event, metric, window, value) validated with a Pydantic schema and checked against the dataset, so a real number attached to the wrong event is rejected (covered by unit tests). Optional autocite appends the retrieved event IDs to a sentence with no citation, only when all of its numbers appear in the supplied records, and records that it did. A count check rejects phrases such as "all 5 matching events" when retrieval reported a different total.
