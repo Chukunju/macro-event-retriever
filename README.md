@@ -218,6 +218,46 @@ CPI release history and the Fed funds target come from FRED/ALFRED (Federal Rese
 Released under the [MIT License](LICENSE).
 
 
+## Architecture
+
+```mermaid
+flowchart TD
+    subgraph DATA["Data (built once)"]
+        A["FRED / ALFRED CPI, Fed decisions, market prices"] --> B["396 event records<br/>text + metadata + market reactions"]
+        B --> C["MiniLM embeddings"]
+        C --> D[("Chroma")]
+        C --> E[("PostgreSQL + pgvector<br/>parallel copy, same dense results")]
+    end
+    subgraph AGENT["Answering a question (LangGraph)"]
+        Q["Question + thread memory (SQLite)"] --> M["Model node (Gemini)"]
+        M -->|"tool call"| T["search_events / get_reaction_stats / compare_situations"]
+        T --> R["Retriever: query parser, filters, dense similarity"]
+        R --> D
+        T -->|"statistics computed in code"| M
+        M -->|"final JSON answer"| V["Validate: schema, per-event claims vs dataset, citations and numbers, count and scope checks"]
+        V -->|"errors: retry once"| M
+        V -->|"pass"| OK["VERIFIED answer"]
+        V -->|"fail again"| NV["NOT VERIFIED answer"]
+    end
+    subgraph EVAL["Offline evaluation"]
+        X["run_eval_ranking.py: dense, BM25, hybrid RRF, hybrid + cross-encoder"] --> D
+    end
+```
+
+OpenTelemetry spans (optional) cover the turn, each graph node and each tool call. The retriever used by the agent ranks by parser filters plus dense similarity; hybrid search and the cross-encoder are evaluated offline and are not part of that path.
+
+## What did not work (and what is still open)
+
+- **Plain hybrid search did not beat dense.** Reciprocal rank fusion of BM25 and dense scored nDCG@10 0.41 against 0.45 (paired difference -0.03, 95% interval -0.12 to +0.06). BM25 alone was clearly worse (-0.14), although it won on literal phrasing: "inflation roughly in line with the recent trend" scored 1.00 against 0.08 for dense.
+- **The cross-encoder helps on average, not everywhere.** +0.11 nDCG@10 (interval +0.04 to +0.20) but it won 22 queries, tied 11 and lost 14. On "inflation surprised to the upside while the central bank was raising rates" dense scored 0.40 and the cross-encoder 0.00.
+- **The best-measured retriever is not the one the agent uses.** Hybrid + cross-encoder is evaluated offline only; wiring it into the live retriever and measuring the end-to-end effect is open work.
+- **Retrieval cannot answer numeric-level questions.** "Inflation above six percent" and "near nine percent" score 0.00 for every system, because the event text does not state the year-over-year rate. The query parser handles such filters in the full pipeline.
+- **Prompt changes did not fix citation slips.** Tightening the prompt moved the same 12 questions from 10 to 11 passes on the first attempt (noise-level) and the same question failed again. A deterministic fix (autocite, which attaches citations only when every number is grounded) did, and it fired on 3 of 8 fresh questions, so those answers would likely have failed without it.
+- **The checks catch real errors rarely.** In 12 agent questions they fired twice (26 invented citations; a scope overstatement), both genuine. No wrong per-event claim has appeared in any live run, so the claim check is a guarantee, not a measured gain.
+- **A 12/12 result was thrown away.** A run that looked perfect silently mixed three models through the app's fallback chain, so benchmarks now pin one model with fallback disabled.
+- **Verified does not mean relevant.** An answer to "Fed held rates steady" correctly said the records cannot answer it, then added statistics over all rate decisions. Early on, "rate cuts in 2008" reported statistics for every cut since 2000 as if they were 2008; the tool layer now restricts statistics to years named in the question, but the retriever itself has no date filter.
+- **Samples are small** (12 + 8 + 8 questions, 47 rule-graded ranking queries) and the free-tier API returned intermittent 503/504 errors.
+
 ## Milestone 2: retrieval evaluation and claim-level verification
 
 ### Ranking evaluation (47 queries over 396 events)
